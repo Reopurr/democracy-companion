@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { STRATAGEM_BY_ID, STRATAGEMS } from '../../data/stratagems';
-import { WARBONDS } from '../../data/warbonds';
+import { WARBOND_BY_ID, WARBONDS } from '../../data/warbonds';
 import { createCleanProfile, createSandboxPreset } from '../../store/profileStorage';
 import {
   formatLoadoutForClipboard,
@@ -630,14 +630,25 @@ describe('loadoutSolver', () => {
 
           const gapGr8 = Math.round((gr8 - eat) * 10) / 10;
           const gapLas = Math.round((las - eat) * 10) / 10;
-          assert.ok(
-            gapGr8 >= 0.4 && gapGr8 <= 0.6,
-            `Expected GR-8 - EAT-17 in [0.4, 0.6] on ${faction}/${missionType}/${difficulty}, got ${gapGr8} (${gr8} vs ${eat})`
-          );
-          assert.ok(
-            gapLas >= 0.4 && gapLas <= 0.6,
-            `Expected LAS-99 - EAT-17 in [0.4, 0.6] on ${faction}/${missionType}/${difficulty}, got ${gapLas} (${las} vs ${eat})`
-          );
+          if (faction === 'terminids' && missionType === 'blitz') {
+            assert.ok(
+              las > eat && eat > gr8,
+              `Expected LAS-99 > EAT-17 > GR-8 on terminids/blitz/${difficulty}, got ${las} / ${eat} / ${gr8}`
+            );
+            assert.ok(
+              gapLas >= 0.4 && gapLas <= 0.6,
+              `Expected LAS-99 - EAT-17 in [0.4, 0.6] on terminids/blitz/${difficulty}, got ${gapLas} (${las} vs ${eat})`
+            );
+          } else {
+            assert.ok(
+              gapGr8 >= 0.4 && gapGr8 <= 0.6,
+              `Expected GR-8 - EAT-17 in [0.4, 0.6] on ${faction}/${missionType}/${difficulty}, got ${gapGr8} (${gr8} vs ${eat})`
+            );
+            assert.ok(
+              gapLas >= 0.4 && gapLas <= 0.6,
+              `Expected LAS-99 - EAT-17 in [0.4, 0.6] on ${faction}/${missionType}/${difficulty}, got ${gapLas} (${las} vs ${eat})`
+            );
+          }
 
           const eat12 = scoreFor('e-at-12-anti-tank-emplacement', faction, missionType, difficulty);
           if (missionType === 'defense') {
@@ -1055,6 +1066,16 @@ describe('loadoutSolver', () => {
                 `GR-8 + EAT-17 illegal combo on ${label}`
               );
 
+              for (const key of stratSlotKeys) {
+                const slot = res.slots[key]!;
+                for (const alt of slot.alternatives) {
+                  assert.ok(
+                    alt.score <= slot.score + 1e-9,
+                    `Alternative ${alt.id} (${alt.score}) exceeded chosen ${slot.id} (${slot.score}) in ${key} on ${label}`
+                  );
+                }
+              }
+
               if (supportStrats.length === 1) {
                 const supId = supportStrats[0].id;
                 for (const key of stratSlotKeys) {
@@ -1417,6 +1438,706 @@ describe('loadoutSolver', () => {
       assert.ok(
         scoreOf(stunReq, precisionId) > scoreOf(noPocketAtReq, precisionId) + 1.2,
         `Expected G-23 Stun to boost precision stratagem ${precisionId}`
+      );
+    }
+  });
+
+  it('enforces all invariants across the 27-build matrix (LVL10 / LVL25 / LVL50 x 9 scenarios)', () => {
+    const getWbItems = (wbId: string, maxPage = Infinity) => {
+      const wb = WARBOND_BY_ID[wbId];
+      assert.ok(wb, `Missing warbond ${wbId}`);
+      return wb.pages
+        .filter((p) => p.pageNumber <= maxPage)
+        .flatMap((p) => p.items.map((i) => i.id));
+    };
+
+    const lvl10: UserProfile = {
+      ...createCleanProfile('LVL10'),
+      resources: {
+        level: 10,
+        requisition: 10000,
+        medals: 100,
+        superCredits: 200,
+        commonSamples: 50,
+        rareSamples: 10,
+        superSamples: 0,
+      },
+      ownedWarbonds: ['helldivers-mobilize'],
+      unlockedWarbondItems: getWbItems('helldivers-mobilize', 5),
+      unlockedStratagems: STRATAGEMS.filter(
+        (s) => !s.warbondId && s.levelRequired <= 10
+      ).map((s) => s.id),
+      shipModuleTiers: {
+        patriotic: 1,
+        orbital: 1,
+        hangar: 1,
+        bridge: 0,
+        engineering: 1,
+        robotics: 1,
+      },
+    };
+
+    const lvl25: UserProfile = {
+      ...createCleanProfile('LVL25'),
+      resources: {
+        level: 25,
+        requisition: 30000,
+        medals: 200,
+        superCredits: 500,
+        commonSamples: 150,
+        rareSamples: 80,
+        superSamples: 10,
+      },
+      ownedWarbonds: [
+        'helldivers-mobilize',
+        'democratic-detonation',
+        'cutting-edge',
+        'servants-of-freedom',
+      ],
+      unlockedWarbondItems: [
+        ...getWbItems('helldivers-mobilize'),
+        ...getWbItems('democratic-detonation'),
+        ...getWbItems('cutting-edge'),
+        ...getWbItems('servants-of-freedom'),
+      ],
+      unlockedStratagems: [
+        ...STRATAGEMS.filter((s) => !s.warbondId && s.levelRequired <= 25).map(
+          (s) => s.id
+        ),
+        'b-100-portable-hellbomb',
+      ],
+      shipModuleTiers: {
+        patriotic: 3,
+        orbital: 2,
+        hangar: 3,
+        bridge: 2,
+        engineering: 2,
+        robotics: 1,
+      },
+    };
+
+    const lvl50Base = createSandboxPreset();
+    const lvl50: UserProfile = {
+      ...lvl50Base,
+      name: 'LVL50',
+      resources: { ...lvl50Base.resources, level: 50 },
+    };
+
+    const scenarios: Array<Omit<LoadoutRequest, 'takenBoosters'> & { name: string }> = [
+      {
+        name: 'Term Std D8 Solo',
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+      },
+      {
+        name: 'Term Blitz D5 Solo',
+        faction: 'terminids',
+        missionType: 'blitz',
+        difficulty: 'd5_d7',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+      },
+      {
+        name: 'Term Blitz D1 Speed',
+        faction: 'terminids',
+        missionType: 'blitz',
+        difficulty: 'd1_d4',
+        playstyle: 'speedrun_stealth',
+        partyGap: 'balanced',
+      },
+      {
+        name: 'Term Erad D8 DPS',
+        faction: 'terminids',
+        missionType: 'eradicate',
+        difficulty: 'd8_d10',
+        playstyle: 'max_dps',
+        partyGap: 'horde_clear',
+      },
+      {
+        name: 'Term Def D8 Solo',
+        faction: 'terminids',
+        missionType: 'defense',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+      },
+      {
+        name: 'Auto Std D8 Solo',
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'anti_tank',
+      },
+      {
+        name: 'Auto Blitz D5 Solo',
+        faction: 'automatons',
+        missionType: 'blitz',
+        difficulty: 'd5_d7',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+      },
+      {
+        name: 'Auto Def D8 Tank',
+        faction: 'automatons',
+        missionType: 'defense',
+        difficulty: 'd8_d10',
+        playstyle: 'tank_survival',
+        partyGap: 'balanced',
+      },
+      {
+        name: 'Illum Std D5 DPS',
+        faction: 'illuminate',
+        missionType: 'standard',
+        difficulty: 'd5_d7',
+        playstyle: 'max_dps',
+        partyGap: 'balanced',
+      },
+    ];
+
+    const forbiddenDefenseBarrages = new Set([
+      'orbital-380mm-he-barrage',
+      'orbital-120mm-he-barrage',
+      'orbital-walking-barrage',
+      'orbital-napalm-barrage',
+    ]);
+    const inflammableArmors = new Set(['i-09-heatseeker', 'i-102-draconaught']);
+    const stratKeys: LoadoutSlotKey[] = [
+      'stratagem1',
+      'stratagem2',
+      'stratagem3',
+      'stratagem4',
+    ];
+
+    let runs = 0;
+    for (const [profileName, profile] of [
+      ['LVL10', lvl10],
+      ['LVL25', lvl25],
+      ['LVL50', lvl50],
+    ] as const) {
+      for (const sc of scenarios) {
+        runs += 1;
+        const label = `${profileName} / ${sc.name}`;
+        const res = solveLoadout({ ...sc, takenBoosters: [] }, profile);
+        const stratSlots = stratKeys
+          .map((k) => res.slots[k])
+          .filter((s): s is NonNullable<typeof s> => s !== null);
+        const strats = stratSlots.map((s) => STRATAGEM_BY_ID[s.id]);
+
+        const supportWeapons = strats.filter(
+          (s) => s.tags.includes('support_weapon') || s.tags.includes('expendable')
+        ).length;
+        const backpacks = strats.filter((s) => s.tags.includes('backpack')).length;
+        const emplacements = strats.filter((s) => s.tags.includes('emplacement')).length;
+
+        assert.ok(supportWeapons <= 1, `${label}: supportWeapons=${supportWeapons}`);
+        assert.ok(backpacks <= 1, `${label}: backpacks=${backpacks}`);
+        assert.ok(emplacements <= 1, `${label}: emplacements=${emplacements}`);
+
+        if (sc.missionType === 'defense') {
+          for (const s of strats) {
+            assert.ok(
+              !forbiddenDefenseBarrages.has(s.id),
+              `${label}: forbidden wide barrage ${s.id} on defense`
+            );
+          }
+        }
+
+        if (sc.faction === 'terminids' && sc.missionType === 'blitz') {
+          assert.ok(
+            !strats.some((s) => s.id === 'orbital-laser'),
+            `${label}: forbidden Orbital Laser on Terminids Blitz`
+          );
+        }
+
+        if (sc.missionType === 'standard') {
+          assert.equal(
+            supportWeapons,
+            1,
+            `${label}: expected exactly 1 support weapon on standard 40m, got ${supportWeapons} (${strats.map((s) => s.id).join(', ')})`
+          );
+        }
+
+        if (res.slots.primary?.id === 'las-17-double-edge-sickle') {
+          assert.ok(
+            res.slots.armor && inflammableArmors.has(res.slots.armor.id),
+            `${label}: LAS-17 Double-Edge Sickle selected without Inflammable armor (got ${res.slots.armor?.id})`
+          );
+        }
+
+        for (const slot of stratSlots) {
+          for (const alt of slot.alternatives) {
+            assert.ok(
+              alt.score <= slot.score + 1e-9,
+              `${label}: alt ${alt.id} (${alt.score}) outscored chosen ${slot.id} (${slot.score})`
+            );
+          }
+        }
+      }
+    }
+    assert.equal(runs, 27);
+  });
+
+  it('calibrates Defense (20m), Terminids Blitz (12m), Weapon-Armor synergies, Standard 40m rules, and honest alternative scores', () => {
+    const sandbox = createSandboxPreset();
+    const lowRoboticsSandbox: UserProfile = {
+      ...sandbox,
+      unlockAll: false,
+      unlockedStratagems: STRATAGEMS.map((s) => s.id),
+      shipModuleTiers: {
+        patriotic: 5,
+        orbital: 5,
+        hangar: 5,
+        bridge: 5,
+        engineering: 5,
+        robotics: 1,
+      },
+    };
+
+    const scoreStrat = (
+      id: string,
+      req: Omit<LoadoutRequest, 'takenBoosters' | 'overrides'> & {
+        overrides?: LoadoutRequest['overrides'];
+      },
+      profile: UserProfile = sandbox
+    ) =>
+      solveLoadout(
+        {
+          ...req,
+          takenBoosters: [],
+          overrides: { ...req.overrides, stratagem1: id },
+        },
+        profile
+      ).slots.stratagem1?.score ?? 0;
+
+    // 1. Defense (20m): wide barrages heavily penalized & excluded; B-1 Supply Pack lowered;
+    //    E/MG-101, E/AT-12, and A/M-23 exempt from Robotics < T2 penalty.
+    for (const barrageId of [
+      'orbital-380mm-he-barrage',
+      'orbital-120mm-he-barrage',
+      'orbital-walking-barrage',
+      'orbital-napalm-barrage',
+    ]) {
+      const defScore = scoreStrat(barrageId, {
+        faction: 'terminids',
+        missionType: 'defense',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+      });
+      const stdScore = scoreStrat(barrageId, {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+      });
+      assert.ok(
+        defScore < stdScore - 8.0,
+        `Expected wide barrage ${barrageId} heavily penalized on defense (${defScore} vs ${stdScore})`
+      );
+    }
+
+    assert.ok(
+      scoreStrat('b-1-supply-pack', {
+        faction: 'terminids',
+        missionType: 'defense',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+      }) <
+        scoreStrat('b-1-supply-pack', {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+        }) - 2.0,
+      'Expected B-1 Supply Pack scored lower on defense than standard'
+    );
+
+    const roboticsT2Sandbox: UserProfile = {
+      ...lowRoboticsSandbox,
+      shipModuleTiers: { ...lowRoboticsSandbox.shipModuleTiers, robotics: 2 },
+    };
+    const defReq = {
+      faction: 'automatons' as const,
+      missionType: 'defense' as const,
+      difficulty: 'd8_d10' as const,
+      playstyle: 'solo_carry' as const,
+      partyGap: 'balanced' as const,
+    };
+    for (const exemptId of [
+      'e-mg-101-hmg-emplacement',
+      'e-at-12-anti-tank-emplacement',
+      'a-m-23-ems-mortar-sentry',
+    ]) {
+      const t1 = scoreStrat(exemptId, defReq, lowRoboticsSandbox);
+      const t2 = scoreStrat(exemptId, defReq, roboticsT2Sandbox);
+      assert.ok(
+        t2 - t1 <= 0.5,
+        `Expected ${exemptId} exempt from Robotics < T2 penalty (T1=${t1}, T2=${t2})`
+      );
+    }
+    const regularT1 = scoreStrat('a-ac-8-autocannon-sentry', defReq, lowRoboticsSandbox);
+    const regularT2 = scoreStrat('a-ac-8-autocannon-sentry', defReq, roboticsT2Sandbox);
+    assert.ok(
+      regularT2 - regularT1 >= 2.5,
+      `Expected regular sentry A/AC-8 penalized at Robotics < T2 (T1=${regularT1}, T2=${regularT2})`
+    );
+
+    // 2. Terminids + Blitz (12m) & Orbital Laser (non-spawner primary avoids redundant-spawner penalty on GL-21/AC-8)
+    const termBlitzD1 = {
+      faction: 'terminids' as const,
+      missionType: 'blitz' as const,
+      difficulty: 'd1_d4' as const,
+      playstyle: 'solo_carry' as const,
+      partyGap: 'balanced' as const,
+      overrides: {
+        primary: 'sg-225ie-breaker-incendiary',
+        secondary: 'p-4-senator',
+        grenade: 'g-12-high-explosive',
+      },
+    };
+    const termBlitzD5NoPocket = {
+      faction: 'terminids' as const,
+      missionType: 'blitz' as const,
+      difficulty: 'd5_d7' as const,
+      playstyle: 'solo_carry' as const,
+      partyGap: 'balanced' as const,
+      overrides: {
+        primary: 'sg-225ie-breaker-incendiary',
+        secondary: 'p-4-senator',
+        grenade: 'g-12-high-explosive',
+      },
+    };
+    const termBlitzD5Thermite = {
+      ...termBlitzD5NoPocket,
+      overrides: {
+        primary: 'sg-225ie-breaker-incendiary',
+        secondary: 'p-4-senator',
+        grenade: 'g-123-thermite',
+      },
+    };
+    const termBlitzD5Ultimatum = {
+      ...termBlitzD5NoPocket,
+      overrides: {
+        primary: 'sg-225ie-breaker-incendiary',
+        secondary: 'gp-20-ultimatum',
+        grenade: 'g-12-high-explosive',
+      },
+    };
+
+    assert.ok(
+      scoreStrat('gl-21-grenade-launcher', termBlitzD1) >
+        scoreStrat('gr-8-recoilless-rifle', termBlitzD1)
+    );
+    assert.ok(
+      scoreStrat('ac-8-autocannon', termBlitzD1) >
+        scoreStrat('gr-8-recoilless-rifle', termBlitzD1)
+    );
+    assert.ok(
+      scoreStrat('gl-21-grenade-launcher', termBlitzD5Thermite) >
+        scoreStrat('gr-8-recoilless-rifle', termBlitzD5Thermite)
+    );
+    assert.ok(
+      scoreStrat('ac-8-autocannon', termBlitzD5Ultimatum) >
+        scoreStrat('gr-8-recoilless-rifle', termBlitzD5Ultimatum)
+    );
+    assert.ok(
+      scoreStrat('eat-17-expendable-anti-tank', termBlitzD5NoPocket) >
+        scoreStrat('gl-21-grenade-launcher', termBlitzD5NoPocket)
+    );
+    assert.ok(
+      scoreStrat('gr-8-recoilless-rifle', termBlitzD5NoPocket) >
+        scoreStrat('gl-21-grenade-launcher', termBlitzD5NoPocket)
+    );
+
+    assert.ok(
+      scoreStrat('eagle-airstrike', termBlitzD5NoPocket) >
+        scoreStrat('eagle-strafing-run', termBlitzD5NoPocket)
+    );
+    assert.ok(
+      scoreStrat('eagle-500kg-bomb', termBlitzD5NoPocket) >
+        scoreStrat('orbital-120mm-he-barrage', termBlitzD5NoPocket)
+    );
+
+    // Orbital Laser penalized on Terminids Blitz (and loses spawner coverage), high on Automatons Blitz
+    const autoBlitzD5 = { ...termBlitzD5NoPocket, faction: 'automatons' as const };
+    assert.ok(
+      scoreStrat('orbital-laser', autoBlitzD5) -
+        scoreStrat('orbital-laser', termBlitzD5NoPocket) >=
+        6.0
+    );
+    const termLaserAlone = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'blitz',
+        difficulty: 'd5_d7',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: {
+          primary: 'ar-23-liberator',
+          secondary: 'p-2-peacemaker',
+          grenade: 'g-23-stun',
+          armor: 'b-01-tactical',
+          stratagem1: 'orbital-laser',
+          stratagem2: 'm-105-stalwart',
+          stratagem3: 'sh-32-shield-generator-pack',
+          stratagem4: 'a-mg-43-machine-gun-sentry',
+        },
+      },
+      sandbox
+    );
+    assert.equal(termLaserAlone.coverage.spawner, 0);
+
+    // Mobile backpacks beat B-100 on Terminids Blitz D5-D7, while B-100 stays strong on Automatons Blitz
+    assert.ok(
+      scoreStrat('lift-850-jump-pack', termBlitzD5NoPocket) >
+        scoreStrat('b-100-portable-hellbomb', termBlitzD5NoPocket)
+    );
+    assert.ok(
+      scoreStrat('lift-182-warp-pack', termBlitzD5NoPocket) >
+        scoreStrat('b-100-portable-hellbomb', termBlitzD5NoPocket)
+    );
+    assert.ok(
+      scoreStrat('b-100-portable-hellbomb', autoBlitzD5) >
+        scoreStrat('b-100-portable-hellbomb', termBlitzD5NoPocket) + 4.0
+    );
+
+    // 3. Weapon <-> Armor synergy
+    const deForced = solveLoadout(
+      {
+        faction: 'illuminate',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { primary: 'las-17-double-edge-sickle' },
+      },
+      sandbox
+    );
+    assert.ok(
+      deForced.slots.armor?.id === 'i-09-heatseeker' ||
+        deForced.slots.armor?.id === 'i-102-draconaught',
+      `Expected Inflammable armor with Double-Edge Sickle, got ${deForced.slots.armor?.id}`
+    );
+    assert.equal(deForced.slots.booster?.id, 'booster-vitality-enhancement');
+
+    // Without Inflammable armor unlocked, Double-Edge Sickle is penalized and not auto-picked
+    const noInflammableProfile: UserProfile = {
+      ...createCleanProfile('NoFire'),
+      ownedWarbonds: ['helldivers-mobilize', 'servants-of-freedom'],
+      unlockedWarbondItems: [
+        ...WARBOND_BY_ID['helldivers-mobilize'].pages.flatMap((p) =>
+          p.items.map((i) => i.id)
+        ),
+        ...WARBOND_BY_ID['servants-of-freedom'].pages.flatMap((p) =>
+          p.items.map((i) => i.id)
+        ),
+      ],
+      unlockedStratagems: STRATAGEMS.filter((s) => !s.warbondId).map((s) => s.id),
+    };
+    const noInflamRes = solveLoadout(
+      {
+        faction: 'illuminate',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      noInflammableProfile
+    );
+    assert.notEqual(noInflamRes.slots.primary?.id, 'las-17-double-edge-sickle');
+
+    // Siege-Ready (SR-24) loses bonus on heat primaries without regular magazines
+    const armorScore = (armorId: string, primaryId: string) =>
+      solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'max_dps',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: { primary: primaryId, armor: armorId },
+        },
+        sandbox
+      ).slots.armor?.score ?? 0;
+
+    const magPrimarySr24 = armorScore('sr-24-street-scout', 'ar-23-liberator');
+    for (const heatId of ['las-16-sickle', 'las-17-double-edge-sickle', 'las-5-scythe']) {
+      assert.ok(
+        armorScore('sr-24-street-scout', heatId) < magPrimarySr24 - 2.0,
+        `Expected SR-24 Siege-Ready penalized with heat primary ${heatId}`
+      );
+    }
+
+    // Blitz prefers light armor even in Solo Carry; Automatons D8-D10 & Defense prefer Fortified over CM-09
+    const blitzSoloArmor = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'blitz',
+        difficulty: 'd5_d7',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { primary: 'r-63cs-diligence-counter-sniper' },
+      },
+      sandbox
+    ).slots.armor;
+    assert.equal(blitzSoloArmor?.armorClass, 'light');
+    assert.notEqual(blitzSoloArmor?.id, 'cm-09-bonesnapper');
+    assert.notEqual(blitzSoloArmor?.id, 'ce-35-trench-engineer');
+
+    const autoFortifiedScore = (armorId: string, missionType: 'standard' | 'defense') =>
+      solveLoadout(
+        {
+          faction: 'automatons',
+          missionType,
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: { primary: 'r-63cs-diligence-counter-sniper', armor: armorId },
+        },
+        sandbox
+      ).slots.armor?.score ?? 0;
+    for (const missionType of ['standard', 'defense'] as const) {
+      assert.ok(
+        autoFortifiedScore('fs-23-battle-master', missionType) >
+          autoFortifiedScore('cm-09-bonesnapper', missionType),
+        `Expected FS-23 > CM-09 on automatons/${missionType}/d8_d10`
+      );
+      assert.ok(
+        autoFortifiedScore('fs-05-marksman', missionType) >
+          autoFortifiedScore('cm-09-bonesnapper', missionType),
+        `Expected FS-05 > CM-09 on automatons/${missionType}/d8_d10`
+      );
+    }
+
+    // 4. Standard 40m: supportWeapons === 1 across all playstyles (incl. max_dps);
+    //    Tesla Tower & mines penalized on mobile missions; Solo Silo penalized with permanent support weapon.
+    for (const playstyle of [
+      'solo_carry',
+      'max_dps',
+      'speedrun_stealth',
+      'tank_survival',
+    ] as const) {
+      for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+        const res = solveLoadout(
+          {
+            faction,
+            missionType: 'standard',
+            difficulty: 'd8_d10',
+            playstyle,
+            partyGap: 'balanced',
+            takenBoosters: [],
+          },
+          sandbox
+        );
+        const supCount = getSelectedStratagems(res).filter(
+          (s) => s.tags.includes('support_weapon') || s.tags.includes('expendable')
+        ).length;
+        assert.equal(
+          supCount,
+          1,
+          `Expected 1 support weapon on standard/${faction}/${playstyle}, got ${supCount}`
+        );
+      }
+    }
+
+    for (const staticId of [
+      'a-arc-3-tesla-tower',
+      'md-8-gas-mines',
+      'md-i4-incendiary-mines',
+      'md-6-anti-personnel-minefield',
+      'md-17-anti-tank-mines',
+    ]) {
+      const stdSc = scoreStrat(staticId, {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+      });
+      const defSc = scoreStrat(staticId, {
+        faction: 'terminids',
+        missionType: 'defense',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+      });
+      assert.ok(
+        defSc - stdSc >= 3.0,
+        `Expected ${staticId} much stronger on defense (${defSc}) than standard (${stdSc})`
+      );
+    }
+
+    const soloSiloWithPerm = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: {
+          stratagem1: 'ac-8-autocannon',
+          stratagem2: 'ms-11-solo-silo',
+          stratagem3: 'eagle-airstrike',
+          stratagem4: 'a-mls-4x-rocket-sentry',
+        },
+      },
+      sandbox
+    );
+    assert.ok(
+      soloSiloWithPerm.warningsRu.some((w) => w.includes('MS-11 Solo Silo')),
+      'Expected warning when MS-11 Solo Silo is paired with a permanent support weapon'
+    );
+    assert.ok(
+      (soloSiloWithPerm.slots.stratagem2?.alternatives[0]?.score ?? 0) >
+        (soloSiloWithPerm.slots.stratagem2?.score ?? 0),
+      'Expected non-silo alternative (e.g. Orbital Laser / Eagle 500kg / sentry) to outscore forced Solo Silo paired with AC-8'
+    );
+
+    // 5. Honest alternative scores: 2nd Eagle alternative includes active 2nd-Eagle penalty
+    const twoEagleCheck = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: {
+          stratagem1: 'eagle-500kg-bomb',
+          stratagem2: 'gr-8-recoilless-rifle',
+          stratagem3: 'orbital-napalm-barrage',
+          stratagem4: 'orbital-gas-strike',
+        },
+      },
+      sandbox
+    );
+    const eagle500SoloScore = scoreStrat('eagle-airstrike', {
+      faction: 'terminids',
+      missionType: 'standard',
+      difficulty: 'd8_d10',
+      playstyle: 'solo_carry',
+      partyGap: 'balanced',
+    });
+    const gasSlot = twoEagleCheck.slots.stratagem4!;
+    const airstrikeAlt = gasSlot.alternatives.find((a) => a.id === 'eagle-airstrike');
+    if (airstrikeAlt) {
+      assert.ok(
+        airstrikeAlt.score < eagle500SoloScore - 0.9,
+        `Expected 2nd Eagle alternative score (${airstrikeAlt.score}) to reflect penalty below standalone (${eagle500SoloScore})`
       );
     }
   });

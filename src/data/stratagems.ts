@@ -557,7 +557,7 @@ export const STRATAGEMS: Stratagem[] = [
     priorityTier: 'S',
     tags: ['orbital', 'chaff', 'med_pen'],
     factionRatings: { terminids: 10, automatons: 6, illuminate: 9 },
-    missionModifiers: { eradicate: 1, defense: 1 },
+    missionModifiers: { eradicate: 1 },
     notesRu: 'Абсолютный король зачистки проломов жуков и волн Просветлённых.',
   },
   {

@@ -71,6 +71,40 @@ const MOBILITY_BACKPACKS = new Set([
   'lift-860-hover-pack',
 ]);
 
+const BLITZ_MOBILITY_BACKPACKS = new Set([
+  'lift-850-jump-pack',
+  'lift-182-warp-pack',
+]);
+
+const WIDE_ORBITAL_BARRAGES = new Set([
+  'orbital-380mm-he-barrage',
+  'orbital-120mm-he-barrage',
+  'orbital-walking-barrage',
+  'orbital-napalm-barrage',
+]);
+
+const ROBOTICS_EXEMPT_SENTRIES = new Set([
+  'e-mg-101-hmg-emplacement',
+  'e-at-12-anti-tank-emplacement',
+  'a-m-23-ems-mortar-sentry',
+]);
+
+const STATIC_AREA_DENIAL_STRATS = new Set([
+  'a-arc-3-tesla-tower',
+  'md-6-anti-personnel-minefield',
+  'md-i4-incendiary-mines',
+  'md-17-anti-tank-mines',
+  'md-8-gas-mines',
+]);
+
+const HEAT_NO_MAG_PRIMARIES = new Set([
+  'las-16-sickle',
+  'las-17-double-edge-sickle',
+  'las-5-scythe',
+  'las-16-trident',
+  'arc-12-blitzer',
+]);
+
 const HEAVY_ERGONOMICS_SUPPORT_WEAPONS = new Set([
   'mg-206-heavy-machine-gun',
   'ac-8-autocannon',
@@ -365,6 +399,17 @@ export function isSupportWeaponStratagem(s: Stratagem): boolean {
   return hasTag(s.tags, 'support_weapon') || hasTag(s.tags, 'expendable');
 }
 
+function isPermanentSupportWeapon(s: Stratagem): boolean {
+  return hasTag(s.tags, 'support_weapon') && !hasTag(s.tags, 'expendable');
+}
+
+function getEffectiveStratagemTags(strat: Stratagem, faction: FactionId): RoleTag[] {
+  if (strat.id === 'orbital-laser' && faction === 'terminids') {
+    return strat.tags.filter((t) => t !== 'spawner');
+  }
+  return strat.tags;
+}
+
 function getShipTier(profile: UserProfile, dept: keyof UserProfile['shipModuleTiers']): number {
   if (profile.unlockAll) return 5;
   return profile.shipModuleTiers[dept] ?? 0;
@@ -452,14 +497,31 @@ function scoreTagsForContext(
 function scoreItemBase(
   item: WarbondItem,
   request: LoadoutRequest,
-  extra?: { explosivePrimary?: boolean }
+  extra?: {
+    explosivePrimary?: boolean;
+    hasInflammableArmor?: boolean;
+    isDoubleEdgeSickle?: boolean;
+    heatNoMagPrimary?: boolean;
+  }
 ): number {
   const base = item.factionRatings?.[request.faction] ?? 5;
   const missionMod = item.missionModifiers?.[request.missionType] ?? 0;
   let score = base + missionMod + scoreTagsForContext(item.tags, request);
+  const difficulty = request.difficulty ?? 'd8_d10';
+
+  if (
+    item.type === 'primary' &&
+    item.id === 'las-17-double-edge-sickle' &&
+    !extra?.hasInflammableArmor
+  ) {
+    score -= 6.0;
+  }
 
   if (item.type === 'armor') {
     const passiveId = item.armorPassive?.id ?? '';
+    const isSiegeReadyActive =
+      passiveId === 'siege_ready' && !extra?.heatNoMagPrimary;
+
     if (request.playstyle === 'speedrun_stealth') {
       if (item.armorClass === 'light') score += 2.0;
       else if (item.armorClass === 'heavy') score -= 1.5;
@@ -473,18 +535,42 @@ function scoreItemBase(
         score += 1.6;
       }
     } else if (request.playstyle === 'max_dps') {
-      if (passiveId === 'siege_ready' || passiveId === 'true_grit' || passiveId === 'peak_physique' || passiveId === 'gunslinger') {
+      if (isSiegeReadyActive || passiveId === 'true_grit' || passiveId === 'peak_physique' || passiveId === 'gunslinger') {
         score += 1.6;
       }
     } else {
-      if (item.armorClass === 'medium') score += 0.4;
-      if (passiveId === 'siege_ready' || passiveId === 'true_grit' || passiveId === 'med_kit' || passiveId === 'democracy_protects' || passiveId === 'engineering_kit' || passiveId === 'extra_padding') {
+      if (item.armorClass === 'medium' && request.missionType !== 'blitz') {
+        score += 0.4;
+      }
+      if (isSiegeReadyActive || passiveId === 'true_grit' || passiveId === 'med_kit' || passiveId === 'democracy_protects' || passiveId === 'engineering_kit' || passiveId === 'extra_padding') {
         score += 0.8;
       }
     }
 
+    if (passiveId === 'siege_ready' && extra?.heatNoMagPrimary) {
+      score -= 1.5;
+    }
+
+    if (request.missionType === 'blitz' && request.playstyle !== 'tank_survival') {
+      if (item.armorClass === 'light') score += 2.6;
+      else if (item.armorClass === 'heavy') score -= 1.5;
+    }
+
+    if (
+      request.faction === 'automatons' &&
+      request.missionType !== 'blitz' &&
+      (difficulty === 'd8_d10' || request.missionType === 'defense') &&
+      passiveId === 'fortified'
+    ) {
+      score += 2.2;
+    }
+
     if (extra?.explosivePrimary && BLAST_RESIST_PASSIVES.has(passiveId)) {
       score += 0.8;
+    }
+
+    if (extra?.isDoubleEdgeSickle && passiveId === 'inflammable') {
+      score += 9.0;
     }
   }
 
@@ -521,6 +607,9 @@ function scoreItemBase(
     if (request.playstyle === 'solo_carry' && (item.id === 'booster-hellpod-space-optimization' || item.id === 'booster-vitality-enhancement' || (!isStaticDefense && item.id === 'booster-stamina-enhancement') || item.id === 'booster-experimental-infusion')) {
       score += 1.0;
     }
+    if (extra?.isDoubleEdgeSickle && item.id === 'booster-vitality-enhancement') {
+      score += 4.5;
+    }
   }
 
   return score;
@@ -534,7 +623,8 @@ function scoreStratagem(
 ): number {
   const base = strat.factionRatings[request.faction] ?? 5;
   const missionMod = strat.missionModifiers?.[request.missionType] ?? 0;
-  let score = base + missionMod + scoreTagsForContext(strat.tags, request);
+  const effectiveTags = getEffectiveStratagemTags(strat, request.faction);
+  let score = base + missionMod + scoreTagsForContext(effectiveTags, request);
 
   const hangarTier = getShipTier(profile, 'hangar');
   const roboticsTier = getShipTier(profile, 'robotics');
@@ -548,24 +638,26 @@ function scoreStratagem(
     } else {
       score += 0.8;
     }
-  } else if (hasTag(strat.tags, 'eagle') && hangarTier >= 3) {
+  } else if (hasTag(effectiveTags, 'eagle') && hangarTier >= 3) {
     score += 0.3;
   }
 
-  if (hasTag(strat.tags, 'sentry')) {
+  if (hasTag(effectiveTags, 'sentry')) {
     if (roboticsTier < 2) {
-      score -= difficulty === 'd1_d4' ? 1.2 : 2.6;
+      if (!ROBOTICS_EXEMPT_SENTRIES.has(strat.id)) {
+        score -= difficulty === 'd1_d4' ? 1.2 : 2.6;
+      }
     } else {
       score += roboticsTier >= 3 ? 0.8 : 0.4;
     }
   }
-  if (hasTag(strat.tags, 'orbital') && orbitalTier >= 2) {
+  if (hasTag(effectiveTags, 'orbital') && orbitalTier >= 2) {
     score += orbitalTier >= 3 ? 0.5 : 0.25;
   }
 
   // Difficulty-tier specific weights
   if (difficulty === 'd1_d4') {
-    if (HEAVY_AT_STRATS.has(strat.id) && !hasTag(strat.tags, 'chaff')) {
+    if (HEAVY_AT_STRATS.has(strat.id) && !hasTag(effectiveTags, 'chaff')) {
       score -= 0.6;
     }
   } else if (difficulty === 'd5_d7') {
@@ -576,9 +668,30 @@ function scoreStratagem(
     if (MOBILE_AT_AA_STRATS.has(strat.id)) {
       score += 0.9;
     }
-    if (TOP_ANTI_BREACH_STRATS.has(strat.id)) {
+    if (
+      TOP_ANTI_BREACH_STRATS.has(strat.id) &&
+      !(request.missionType === 'defense' && WIDE_ORBITAL_BARRAGES.has(strat.id))
+    ) {
       score += 0.7;
     }
+  }
+
+  // Defense (20m) calibration: keep gates & sentries safe from wide barrages, reduce Supply Pack
+  if (request.missionType === 'defense') {
+    if (WIDE_ORBITAL_BARRAGES.has(strat.id)) {
+      score -= 10.0;
+    }
+    if (strat.id === 'b-1-supply-pack') {
+      score -= 3.0;
+    }
+  }
+
+  // Static area denial (Tesla Tower & Mines): penalize on mobile missions
+  if (
+    (request.missionType === 'standard' || request.missionType === 'blitz') &&
+    STATIC_AREA_DENIAL_STRATS.has(strat.id)
+  ) {
+    score -= 3.5;
   }
 
   // EAT-17 calibration: slightly below GR-8 and LAS-99 (0.4-0.6 gap)
@@ -588,6 +701,63 @@ function scoreStratagem(
       score += 1.2;
     } else if (difficulty === 'd8_d10') {
       score += 0.9;
+    }
+  }
+
+  // Terminids + Blitz (12m) calibration
+  if (request.faction === 'terminids' && request.missionType === 'blitz') {
+    if (strat.id === 'las-99-quasar-cannon') {
+      score += 0.8;
+    } else if (strat.id === 'eat-17-expendable-anti-tank') {
+      score += 0.8;
+    } else if (strat.id === 'gr-8-recoilless-rifle') {
+      score -= 0.8;
+    }
+
+    if (difficulty === 'd1_d4') {
+      if (strat.id === 'gl-21-grenade-launcher') score += 0.5;
+      else if (strat.id === 'ac-8-autocannon') score += 3.5;
+    } else if (context.hasPocketAt) {
+      if (strat.id === 'gl-21-grenade-launcher') score += 1.8;
+      else if (strat.id === 'ac-8-autocannon') score += 3.8;
+    } else {
+      if (
+        strat.id === 'gl-21-grenade-launcher' ||
+        strat.id === 'gl-28-belt-fed-launcher'
+      ) {
+        score -= 0.8;
+      }
+    }
+
+    if (strat.id === 'eagle-airstrike') {
+      score += 1.4;
+    } else if (strat.id === 'eagle-500kg-bomb') {
+      score += 1.0;
+    } else if (strat.id === 'eagle-strafing-run') {
+      score -= 0.8;
+    } else if (strat.id === 'orbital-120mm-he-barrage') {
+      score -= 1.0;
+    } else if (strat.id === 'orbital-laser') {
+      score -= 4.5;
+    }
+
+    if (BLITZ_MOBILITY_BACKPACKS.has(strat.id)) {
+      score += 2.8;
+    }
+  }
+
+  // B-100 Portable Hellbomb calibration: strong on Automaton Blitz / D8-D10 Blitz, lower on bug Blitz D1-D7 & Defense
+  if (strat.id === 'b-100-portable-hellbomb') {
+    if (request.missionType === 'blitz') {
+      if (request.faction === 'automatons') {
+        score += 1.2;
+      } else if (request.faction === 'terminids' && difficulty !== 'd8_d10') {
+        score -= 2.8;
+      } else if (difficulty === 'd8_d10') {
+        score += 0.4;
+      }
+    } else if (request.missionType === 'defense') {
+      score -= 2.0;
     }
   }
 
@@ -608,7 +778,10 @@ function scoreStratagem(
     if (strat.id === 'sh-32-shield-generator-pack') {
       score -= 1.8;
     }
-    if (MOBILITY_BACKPACKS.has(strat.id) || strat.id === 'b-1-supply-pack') {
+    if (
+      MOBILITY_BACKPACKS.has(strat.id) ||
+      (strat.id === 'b-1-supply-pack' && request.missionType !== 'defense')
+    ) {
       score += 0.8;
     }
   } else if (armorClass === 'light') {
@@ -674,7 +847,7 @@ function scoreStratagem(
   }
 
   if (context.explosivePrimary) {
-    if (hasTag(strat.tags, 'close_range_safe')) {
+    if (hasTag(effectiveTags, 'close_range_safe')) {
       score += 1.0;
     }
     if (CLOSE_CLEAR_SUPPORTS_AND_DRONES.has(strat.id)) {
@@ -697,15 +870,19 @@ function scoreStratagem(
     }
   }
 
-  if (context.ammoHungryPrimary && strat.id === 'b-1-supply-pack') {
+  if (
+    context.ammoHungryPrimary &&
+    strat.id === 'b-1-supply-pack' &&
+    request.missionType !== 'defense'
+  ) {
     score += 1.6;
   }
 
   // Pass 2: Secondary & Grenade -> Stratagems
   if (context.hasPocketAt) {
     const isBackpackDroneOrSupport =
-      hasTag(strat.tags, 'backpack') &&
-      (hasTag(strat.tags, 'chaff') || hasTag(strat.tags, 'med_pen')) &&
+      hasTag(effectiveTags, 'backpack') &&
+      (hasTag(effectiveTags, 'chaff') || hasTag(effectiveTags, 'med_pen')) &&
       !isSupportWeaponStratagem(strat);
     if (POCKET_AT_FLEX_SUPPORTS.has(strat.id) || isBackpackDroneOrSupport) {
       score += 1.3;
@@ -715,7 +892,11 @@ function scoreStratagem(
     }
   }
 
-  if (context.hasGrenadePistol && strat.id === 'eagle-airstrike') {
+  if (
+    context.hasGrenadePistol &&
+    strat.id === 'eagle-airstrike' &&
+    !(request.faction === 'terminids' && request.missionType === 'blitz')
+  ) {
     score -= 1.2;
   }
 
@@ -751,6 +932,9 @@ function isValidStratagemCombo(
   for (const s of combo) {
     if (ids.has(s.id)) return false;
     ids.add(s.id);
+    if (request.missionType === 'defense' && WIDE_ORBITAL_BARRAGES.has(s.id)) {
+      return false;
+    }
     if (hasTag(s.tags, 'eagle')) eagles += 1;
     if (hasTag(s.tags, 'backpack')) backpacks += 1;
     if (isSupportWeaponStratagem(s)) totalSupports += 1;
@@ -784,7 +968,7 @@ function computeCoverage(
       if (r >= 5) count += 1;
     }
     for (const s of stratagems) {
-      if (!hasTag(s.tags, role)) continue;
+      if (!hasTag(getEffectiveStratagemTags(s, faction), role)) continue;
       const r = s.factionRatings[faction] ?? 5;
       if (r > best) best = r;
       if (r >= 5) count += 1;
@@ -802,6 +986,47 @@ function computeCoverage(
   };
 }
 
+function computeComboPenalties(
+  combo: Stratagem[],
+  request: LoadoutRequest
+): number {
+  let penalty = 0;
+  let eagles = 0;
+  let narrowAtCount = 0;
+  let hasSoloSilo = false;
+  let hasPermanentSupport = false;
+  let hasAnySupport = false;
+
+  for (const s of combo) {
+    if (hasTag(s.tags, 'eagle')) eagles += 1;
+    if (NARROW_AT_STRIKES.has(s.id)) narrowAtCount += 1;
+    if (s.id === 'ms-11-solo-silo') hasSoloSilo = true;
+    if (isPermanentSupportWeapon(s)) hasPermanentSupport = true;
+    if (isSupportWeaponStratagem(s)) hasAnySupport = true;
+  }
+
+  // Soft penalty for 2nd Eagle (Eagle Rearm trap — relaxed on Blitz)
+  if (eagles >= 2) {
+    penalty += (request.missionType === 'blitz' ? 0.5 : 1.4) * (eagles - 1);
+  }
+
+  // Soft penalty for stacking narrow pinpoint AT strikes
+  if (narrowAtCount >= 2) {
+    penalty += 2.0 * (narrowAtCount - 1);
+  }
+
+  // MS-11 Solo Silo occupies the 3rd weapon slot with its targeting remote
+  if (hasSoloSilo) {
+    if (hasPermanentSupport) {
+      penalty += 3.5;
+    } else if (hasAnySupport) {
+      penalty += 1.5;
+    }
+  }
+
+  return penalty;
+}
+
 function evaluateComboScore(
   combo: Stratagem[],
   stratScores: Map<string, number>,
@@ -809,28 +1034,16 @@ function evaluateComboScore(
   request: LoadoutRequest
 ): number {
   let total = 0;
-  let eagles = 0;
-  let narrowAtCount = 0;
   const comboTags = new Set<RoleTag>(equipmentTags);
 
   for (const s of combo) {
     total += stratScores.get(s.id) ?? 0;
-    if (hasTag(s.tags, 'eagle')) eagles += 1;
-    if (NARROW_AT_STRIKES.has(s.id)) narrowAtCount += 1;
-    for (const t of s.tags) {
+    for (const t of getEffectiveStratagemTags(s, request.faction)) {
       comboTags.add(t);
     }
   }
 
-  // Soft penalty for 2nd Eagle (Eagle Rearm trap)
-  if (eagles === 2) {
-    total -= 1.4;
-  }
-
-  // Soft penalty for stacking narrow pinpoint AT strikes
-  if (narrowAtCount >= 2) {
-    total -= 2.0 * (narrowAtCount - 1);
-  }
+  total -= computeComboPenalties(combo, request);
 
   // Role coverage bonus (especially strong in Solo Carry)
   const roleBonus = request.playstyle === 'solo_carry' ? 6.0 : 3.0;
@@ -843,7 +1056,13 @@ function evaluateComboScore(
 
   // On D8-D10, strongly prioritize having at least 1 dedicated anti-breach and 1 heavy AT stratagem
   if ((request.difficulty ?? 'd8_d10') === 'd8_d10') {
-    if (combo.some((s) => ANTI_BREACH_STRATS.has(s.id))) {
+    if (
+      combo.some(
+        (s) =>
+          ANTI_BREACH_STRATS.has(s.id) &&
+          !(request.missionType === 'defense' && WIDE_ORBITAL_BARRAGES.has(s.id))
+      )
+    ) {
       total += 4.5;
     }
     if (combo.some((s) => HEAVY_AT_STRATS.has(s.id))) {
@@ -880,7 +1099,7 @@ function pickOptimalStratagemCombo(
     .filter((s) => !fixedIds.has(s.id))
     .sort((a, b) => (stratScores.get(b.id) ?? 0) - (stratScores.get(a.id) ?? 0));
 
-  // Build candidate set: top items + best item covering each core role + anti-breach/heavy AT/non-sentry + fillers
+  // Build candidate set: top items + best item covering each core role + support weapons + anti-breach/heavy AT/non-sentry + fillers
   const candidateMap = new Map<string, Stratagem>();
   for (const s of sortedPool.slice(0, 14)) {
     candidateMap.set(s.id, s);
@@ -889,6 +1108,9 @@ function pickOptimalStratagemCombo(
   for (const role of coreRoles) {
     const bestForRole = sortedPool.find((s) => hasTag(s.tags, role));
     if (bestForRole) candidateMap.set(bestForRole.id, bestForRole);
+  }
+  for (const s of sortedPool.filter(isSupportWeaponStratagem).slice(0, 4)) {
+    candidateMap.set(s.id, s);
   }
   for (const s of sortedPool.filter((x) => ANTI_BREACH_STRATS.has(x.id)).slice(0, 2)) {
     candidateMap.set(s.id, s);
@@ -900,7 +1122,7 @@ function pickOptimalStratagemCombo(
     candidateMap.set(s.id, s);
   }
   for (const s of sortedPool) {
-    if (candidateMap.size >= 24) break;
+    if (candidateMap.size >= 28) break;
     candidateMap.set(s.id, s);
   }
 
@@ -921,6 +1143,13 @@ function pickOptimalStratagemCombo(
   let exosuits = current.filter((s) => hasTag(s.tags, 'exosuit')).length;
   let emplacements = current.filter((s) => hasTag(s.tags, 'emplacement')).length;
   let sentries = current.filter((s) => hasTag(s.tags, 'sentry')).length;
+
+  const hasAnySupportInPool = pool.some(isSupportWeaponStratagem);
+  const requireSupportWeapon =
+    request.missionType === 'standard' &&
+    hasAnySupportInPool &&
+    totalSupports === 0 &&
+    remainingNeeded > 0;
 
   // Precompute max possible item score for branch bounding
   const maxItemScore = candidates.reduce(
@@ -954,6 +1183,9 @@ function pickOptimalStratagemCombo(
 
     for (let i = startIdx; i <= candidates.length - slotsLeft; i += 1) {
       const s = candidates[i];
+      if (request.missionType === 'defense' && WIDE_ORBITAL_BARRAGES.has(s.id)) {
+        continue;
+      }
       const addEagle = hasTag(s.tags, 'eagle') ? 1 : 0;
       const addBackpack = hasTag(s.tags, 'backpack') ? 1 : 0;
       const addSup = isSupportWeaponStratagem(s) ? 1 : 0;
@@ -968,6 +1200,9 @@ function pickOptimalStratagemCombo(
       if (exosuits + addExo > 1 && addExo > 0) continue;
       if (emplacements + addEmplacement > 1 && addEmplacement > 0) continue;
       if (maxSentries !== null && sentries + addSentry > maxSentries && addSentry > 0) continue;
+      if (requireSupportWeapon && totalSupports === 0 && slotsLeft === 1 && addSup === 0) {
+        continue;
+      }
 
       current.push(s);
       eagles += addEagle;
@@ -991,10 +1226,61 @@ function pickOptimalStratagemCombo(
 
   dfs(0, remainingNeeded);
 
-  if (bestCombo) return bestCombo;
+  if (bestCombo) {
+    // 1-opt local optimality polish over full unlocked pool so no valid alternative outscores its slot
+    const polished: Stratagem[] = [...bestCombo];
+    for (let pass = 0; pass < 4; pass += 1) {
+      let improved = false;
+      for (let i = 0; i < polished.length; i += 1) {
+        if (fixedIds.has(polished[i].id)) continue;
+        const usedIds = new Set(polished.map((s) => s.id));
+        for (const candidate of sortedPool) {
+          if (usedIds.has(candidate.id)) continue;
+          const trial = [...polished];
+          trial[i] = candidate;
+          if (!isValidStratagemCombo(trial, request, profile)) continue;
+          if (
+            request.missionType === 'standard' &&
+            hasAnySupportInPool &&
+            !trial.some(isSupportWeaponStratagem)
+          ) {
+            continue;
+          }
+          const trialScore = evaluateComboScore(
+            trial,
+            stratScores,
+            equipmentTags,
+            request
+          );
+          if (trialScore > bestScore + 1e-9) {
+            polished[i] = candidate;
+            bestScore = trialScore;
+            improved = true;
+            break;
+          }
+        }
+      }
+      if (!improved) break;
+    }
+    return polished;
+  }
 
   // Fallback for ultra-small beginner pools where hard constraints can't fill all 4 slots
   const greedy = [...fixedList];
+  if (
+    request.missionType === 'standard' &&
+    hasAnySupportInPool &&
+    !greedy.some(isSupportWeaponStratagem) &&
+    greedy.length < targetCount
+  ) {
+    const firstSup = sortedPool.find(
+      (s) =>
+        isSupportWeaponStratagem(s) &&
+        !greedy.some((x) => x.id === s.id) &&
+        isValidStratagemCombo([...greedy, s], request, profile)
+    );
+    if (firstSup) greedy.push(firstSup);
+  }
   for (const s of sortedPool) {
     if (greedy.length >= targetCount) break;
     if (greedy.some((x) => x.id === s.id)) continue;
@@ -1151,10 +1437,16 @@ export function solveLoadout(
     return [...pool].sort((a, b) => scoreFn(b) - scoreFn(a))[0];
   };
 
-  // Step 1: Primary
-  const primaryScoreFn = (item: WarbondItem) => scoreItemBase(item, effectiveRequest);
+  // Step 1: Primary (aware of whether any Inflammable armor is unlocked for Double-Edge Sickle)
+  const hasInflammableArmor = armors.some(
+    (a) => a.armorPassive?.id === 'inflammable'
+  );
+  const primaryScoreFn = (item: WarbondItem) =>
+    scoreItemBase(item, effectiveRequest, { hasInflammableArmor });
   const primary = pickItem(primaries, overrides.primary, primaryScoreFn);
   const explosivePrimary = hasTag(primary?.tags, 'explosive_primary');
+  const isDoubleEdgeSickle = primary?.id === 'las-17-double-edge-sickle';
+  const heatNoMagPrimary = Boolean(primary && HEAT_NO_MAG_PRIMARIES.has(primary.id));
 
   // Step 2: Secondary (aware of explosivePrimary safety rule)
   const secondaryScoreFn = (item: WarbondItem) =>
@@ -1165,13 +1457,18 @@ export function solveLoadout(
   const grenadeScoreFn = (item: WarbondItem) => scoreItemBase(item, effectiveRequest);
   const grenade = pickItem(grenades, overrides.grenade, grenadeScoreFn);
 
-  // Step 4: Armor (aware of explosivePrimary blast resistance bonus)
+  // Step 4: Armor (aware of explosivePrimary, Double-Edge Sickle, and heat-primary Siege-Ready rule)
   const armorScoreFn = (item: WarbondItem) =>
-    scoreItemBase(item, effectiveRequest, { explosivePrimary });
+    scoreItemBase(item, effectiveRequest, {
+      explosivePrimary,
+      isDoubleEdgeSickle,
+      heatNoMagPrimary,
+    });
   const armor = pickItem(armors, overrides.armor, armorScoreFn);
 
-  // Step 5: Booster (excluding takenBoosters)
-  const boosterScoreFn = (item: WarbondItem) => scoreItemBase(item, effectiveRequest);
+  // Step 5: Booster (excluding takenBoosters; Vitality boosts Double-Edge Sickle)
+  const boosterScoreFn = (item: WarbondItem) =>
+    scoreItemBase(item, effectiveRequest, { isDoubleEdgeSickle });
   const booster = pickItem(availableBoosters, overrides.booster, boosterScoreFn);
 
   // Step 6: Pass 2 — Stratagems with hard constraints & reactive equipment context
@@ -1305,34 +1602,69 @@ export function solveLoadout(
     );
     const otherIds = new Set(others.map((s) => s.id));
     const othersHasSupport = others.some(isSupportWeaponStratagem);
-    const currentScore = round1(stratScores.get(chosen.id) ?? 0);
+    const chosenPenaltyDelta =
+      computeComboPenalties([...others, chosen], effectiveRequest) -
+      computeComboPenalties(others, effectiveRequest);
+    const chosenEffectiveScore =
+      (stratScores.get(chosen.id) ?? 0) - chosenPenaltyDelta;
+    const currentScore = round1(chosenEffectiveScore);
+    const chosenComboScore = evaluateComboScore(
+      [...others, chosen],
+      stratScores,
+      equipmentTags,
+      effectiveRequest
+    );
+    const mustKeepSupport =
+      effectiveRequest.missionType === 'standard' &&
+      !othersHasSupport &&
+      isSupportWeaponStratagem(chosen);
 
-    const validCandidates = unlockedStratPool
+    const scoredCandidates = unlockedStratPool
       .filter((s) => s.id !== chosen.id && !otherIds.has(s.id))
       .filter((s) => !(othersHasSupport && isSupportWeaponStratagem(s)))
+      .filter((s) => !mustKeepSupport || isSupportWeaponStratagem(s))
       .filter((s) => isValidStratagemCombo([...others, s], effectiveRequest, profile))
-      .sort((a, b) => (stratScores.get(b.id) ?? 0) - (stratScores.get(a.id) ?? 0));
+      .map((s) => {
+        const altComboScore = evaluateComboScore(
+          [...others, s],
+          stratScores,
+          equipmentTags,
+          effectiveRequest
+        );
+        const altEffectiveScore =
+          chosenEffectiveScore + (altComboScore - chosenComboScore);
+        return { strat: s, effectiveScore: altEffectiveScore };
+      })
+      .sort(
+        (a, b) =>
+          b.effectiveScore - a.effectiveScore ||
+          (stratScores.get(b.strat.id) ?? 0) - (stratScores.get(a.strat.id) ?? 0)
+      );
 
-    let altStrats: Stratagem[];
+    let altEntries: typeof scoredCandidates;
     if (isSupportWeaponStratagem(chosen)) {
-      const supportAlts = validCandidates.filter(isSupportWeaponStratagem);
+      const supportAlts = scoredCandidates.filter((c) =>
+        isSupportWeaponStratagem(c.strat)
+      );
       if (supportAlts.length >= 3) {
-        altStrats = supportAlts.slice(0, 3);
+        altEntries = supportAlts.slice(0, 3);
       } else {
-        const supportAltIds = new Set(supportAlts.map((s) => s.id));
-        const fillers = validCandidates.filter((s) => !supportAltIds.has(s.id));
-        altStrats = [...supportAlts, ...fillers].slice(0, 3);
+        const supportAltIds = new Set(supportAlts.map((c) => c.strat.id));
+        const fillers = scoredCandidates.filter(
+          (c) => !supportAltIds.has(c.strat.id)
+        );
+        altEntries = [...supportAlts, ...fillers].slice(0, 3);
       }
     } else {
-      altStrats = validCandidates.slice(0, 3);
+      altEntries = scoredCandidates.slice(0, 3);
     }
 
-    const alternatives = altStrats
-      .map((s) => ({
+    const alternatives = altEntries
+      .map(({ strat: s, effectiveScore }) => ({
         id: s.id,
         name: { nameEn: s.nameEn, nameRu: s.nameRu },
         nameRu: s.nameRu,
-        score: round1(stratScores.get(s.id) ?? 0),
+        score: round1(effectiveScore),
       }))
       .sort((a, b) => b.score - a.score);
 
@@ -1396,6 +1728,24 @@ export function solveLoadout(
   // Armor-driven active synergies (only when BOTH components are in final build)
   const armorPassive = armor?.armorPassive;
   const armorPassiveId = armorPassive?.id ?? '';
+
+  // Double-Edge Sickle ↔ Inflammable armor & Vitality Enhancement synergy
+  if (isDoubleEdgeSickle && primary) {
+    if (armor && armorPassive && armorPassiveId === 'inflammable') {
+      const hasVitality = booster?.id === 'booster-vitality-enhancement';
+      synergyNotesRu.push(
+        isEnOnly
+          ? `${itemLabel(primary)} + ${itemLabel(armor)} (${itemLabel(armorPassive)})${hasVitality && booster ? ` + ${itemLabel(booster)}` : ''}: −75% fire damage prevents self-burn during sustained AP4 fire.`
+          : `${itemLabel(primary)} + ${itemLabel(armor)} (${itemLabel(armorPassive)})${hasVitality && booster ? ` + ${itemLabel(booster)}` : ''}: −75% урона от огня гасит самоподжог при перегреве.`
+      );
+    } else {
+      warningsRu.push(
+        isEnOnly
+          ? `${itemLabel(primary)} without Inflammable armor will rapidly burn the player on overheat.`
+          : `${itemLabel(primary)} без огнеупорной брони (Inflammable) быстро сжигает игрока при перегреве.`
+      );
+    }
+  }
 
   if (armor && armorPassive && RECOIL_REDUCTION_PASSIVES.has(armorPassiveId)) {
     const recoilWeapon = finalStratList.find((s) => HIGH_RECOIL_SUPPORT_WEAPONS.has(s.id));
@@ -1574,6 +1924,17 @@ export function solveLoadout(
       isEnOnly
         ? `${itemLabel(secondary)} covers spawners — frees slot without Eagle Airstrike.`
         : `${itemLabel(secondary)} закрывает спавнеры — слот свободен без ${isRuOnly ? 'Орел: воздушный налет' : 'Eagle Airstrike'}.`
+    );
+  }
+
+  if (
+    finalStratList.some((s) => s.id === 'ms-11-solo-silo') &&
+    finalStratList.some(isPermanentSupportWeapon)
+  ) {
+    warningsRu.push(
+      isRuOnly
+        ? 'Одиночная пусковая шахта использует пульт в 3-м слоте — она мешает постоянному оружию поддержки.'
+        : 'MS-11 Solo Silo занимает 3-й слот пультом наведения — избегайте пары с постоянным оружием поддержки.'
     );
   }
 
