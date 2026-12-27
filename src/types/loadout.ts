@@ -7,6 +7,8 @@ import type {
 } from './armory';
 import type { BilingualText, FactionId, ResourceCost } from './common';
 
+export type DifficultyTier = 'd1_d4' | 'd5_d7' | 'd8_d10';
+
 export type PlaystyleId =
   | 'solo_carry'
   | 'max_dps'
@@ -18,6 +20,7 @@ export type PartyGapModifier = 'balanced' | 'anti_tank' | 'horde_clear';
 export interface LoadoutRequest {
   faction: FactionId;
   missionType: MissionTypeId;
+  difficulty?: DifficultyTier;
   playstyle: PlaystyleId;
   partyGap: PartyGapModifier;
   takenBoosters: string[];

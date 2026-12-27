@@ -58,8 +58,8 @@ export const STRATAGEMS: Stratagem[] = [
     costR: 3000,
     priorityTier: 'S',
     tags: ['expendable', 'anti_tank', 'spawner'],
-    factionRatings: { terminids: 9, automatons: 9, illuminate: 7 },
-    missionModifiers: { defense: 1, blitz: 1 },
+    factionRatings: { terminids: 9, automatons: 9, illuminate: 6 },
+    missionModifiers: { blitz: 1, defense: 1, eradicate: 1 },
     notesRu: 'КД ~60 сек, 2 выстрела, не занимает слот рюкзака. Мастхэв.',
   },
   {
@@ -73,8 +73,8 @@ export const STRATAGEMS: Stratagem[] = [
     costR: 6000,
     priorityTier: 'S',
     tags: ['support_weapon', 'backpack', 'anti_tank', 'spawner'],
-    factionRatings: { terminids: 10, automatons: 10, illuminate: 6 },
-    missionModifiers: { defense: 1, eradicate: 1 },
+    factionRatings: { terminids: 10, automatons: 10, illuminate: 7 },
+    missionModifiers: { blitz: 1, defense: 1, eradicate: 1 },
     notesRu: 'Король анти-танка: ваншотит Титанов, Чарджеров, Танки и дропшипы.',
   },
   {
@@ -1105,8 +1105,8 @@ export const STRATAGEMS: Stratagem[] = [
     costR: 7500,
     priorityTier: 'S',
     tags: ['support_weapon', 'anti_tank', 'spawner'],
-    factionRatings: { terminids: 10, automatons: 9, illuminate: 7 },
-    missionModifiers: { blitz: 1 },
+    factionRatings: { terminids: 10, automatons: 10, illuminate: 7 },
+    missionModifiers: { blitz: 1, defense: 1, eradicate: 1 },
     notesRu: 'Бесконечный ПТ без рюкзака — идеален в связке с дроном или ранцем.',
   },
   {
@@ -1438,8 +1438,8 @@ export const STRATAGEMS: Stratagem[] = [
     warbondItemId: 'wb-urban-at-emplacement',
     priorityTier: 'S',
     tags: ['sentry', 'emplacement', 'anti_tank', 'spawner'],
-    factionRatings: { terminids: 9, automatons: 10, illuminate: 9 },
-    missionModifiers: { defense: 2, eradicate: 2 },
+    factionRatings: { terminids: 9, automatons: 10, illuminate: 8 },
+    missionModifiers: { defense: 2.5 },
     notesRu: 'Одна из сильнейших стратагем игры: уничтожает дропшипы, Страйдеров и базы с полкарты.',
   },
   {

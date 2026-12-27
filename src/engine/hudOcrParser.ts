@@ -7,6 +7,16 @@ export interface HudOcrParseResult {
   warnings: string[];
 }
 
+export type OcrMode = 'hud' | 'payout';
+
+export interface SquadPayoutParseResult {
+  deltas: Partial<ResourceBalances>;
+  xp?: number;
+  samplesAmbiguous: boolean;
+  matchedFields: ResourceKey[];
+  warnings: string[];
+}
+
 function fixNumericToken(raw: string): number | null {
   // Reject tokens without any real ASCII digit so icon artifacts like "R", "S", "SC", "O", "l" never become numbers
   if (!/[0-9]/.test(raw)) return null;
@@ -470,6 +480,175 @@ export function parseHudOcr(input: string): HudOcrParseResult {
   return {
     values,
     matchedFields: Array.from(matched),
+    warnings,
+  };
+}
+
+const PAYOUT_HEADER_REGEX =
+  /(?:squad\s+payout|\bsamples\b|\bcurrency\b|(?<![А-Яа-яЁё])(?:образц[ыа]|валют[аы]|наград[аы]|выплат[аы]|опыт)(?![А-Яа-яЁё]))/i;
+
+const PAYOUT_SECTION_REGEX =
+  /(?<![A-Za-zА-Яа-яЁё])(samples|образц[ыа]|currency|валют[аы]|xp|опыт)(?![A-Za-zА-Яа-яЁё])\s*[:\-]?/gi;
+
+const PAYOUT_FALLBACK_CURRENCY_HEADER_REGEX =
+  /(?<![A-Za-zА-Яа-яЁё])(?:наград[аы]|выплат[аы])(?![A-Za-zА-Яа-яЁё])\s*[:\-]?/gi;
+
+export function detectOcrMode(rawText: string): OcrMode {
+  if (!rawText.trim()) return 'hud';
+  if (
+    MEDAL_ANCHOR_REGEX.test(rawText) ||
+    LEVEL_REGEX.test(rawText) ||
+    hasExplicitValuedResourceLabel(rawText) ||
+    OTHER_CAP_RATIO_REGEX.test(rawText)
+  ) {
+    return 'hud';
+  }
+  if (PAYOUT_HEADER_REGEX.test(rawText)) {
+    return 'payout';
+  }
+  return 'hud';
+}
+
+function extractPayoutNumbers(segment: string, allowThousands: boolean): number[] {
+  let cleaned = segment
+    .replace(/(?<![A-Za-zА-Яа-яЁё])[RР](?![A-Za-zА-Яа-яЁё])/g, ' ')
+    .replace(/(?<![A-Za-zА-Яа-яЁё])[RР](?=[0-9OoОоlI|Ss])/g, ' ')
+    .replace(/(?<=[0-9OoОоlI|Ss])[RР](?![A-Za-zА-Яа-яЁё0-9])/g, ' ')
+    .replace(/\+(?=[0-9OoОоlI|Ss])/g, ' ');
+
+  const pattern = allowThousands
+    ? new RegExp(
+        `(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0\\u202F]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}{1,3}[ \\t]${DIGIT_CHAR}{3}(?!${DIGIT_CHAR})|${DIGIT_CHAR}+)(?![A-Za-zА-Яа-яЁё0-9])`,
+        'g'
+      )
+    : new RegExp(`(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}+)(?![A-Za-zА-Яа-яЁё0-9])`, 'g');
+
+  const nums: number[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(cleaned)) !== null) {
+    const num = fixNumericToken(match[1]);
+    if (num !== null) {
+      nums.push(num);
+    }
+  }
+  return nums;
+}
+
+function classifyPayoutSection(header: string): 'samples' | 'currency' | 'xp' {
+  const lower = header.toLowerCase();
+  if (lower.startsWith('sample') || lower.startsWith('образц')) return 'samples';
+  if (lower.startsWith('currenc') || lower.startsWith('валют')) return 'currency';
+  return 'xp';
+}
+
+export function parseSquadPayoutOcr(rawText: string): SquadPayoutParseResult {
+  const deltas: Partial<ResourceBalances> = {};
+  let xp: number | undefined;
+  let samplesAmbiguous = false;
+  const warnings: string[] = [];
+
+  if (!rawText.trim()) {
+    return { deltas, samplesAmbiguous: false, matchedFields: [], warnings: [] };
+  }
+
+  const working = rawText.replace(/\b\d+\s*fps\b/gi, ' ');
+
+  const headers: Array<{
+    kind: 'samples' | 'currency' | 'xp';
+    contentStart: number;
+    headerStart: number;
+  }> = [];
+
+  PAYOUT_SECTION_REGEX.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = PAYOUT_SECTION_REGEX.exec(working)) !== null) {
+    headers.push({
+      kind: classifyPayoutSection(m[1]),
+      headerStart: m.index,
+      contentStart: m.index + m[0].length,
+    });
+  }
+
+  const sectionText = new Map<'samples' | 'currency' | 'xp', string>();
+  for (let i = 0; i < headers.length; i += 1) {
+    const current = headers[i];
+    const nextStart = headers[i + 1]?.headerStart ?? working.length;
+    if (!sectionText.has(current.kind)) {
+      sectionText.set(current.kind, working.slice(current.contentStart, nextStart));
+    }
+  }
+
+  // Fallback for Russian dumps using "НАГРАДА" / "ВЫПЛАТА" without a separate "ВАЛЮТА" header
+  if (!sectionText.has('currency')) {
+    PAYOUT_FALLBACK_CURRENCY_HEADER_REGEX.lastIndex = 0;
+    let fm: RegExpExecArray | null;
+    while ((fm = PAYOUT_FALLBACK_CURRENCY_HEADER_REGEX.exec(working)) !== null) {
+      const start = fm.index + fm[0].length;
+      const nextHeader = headers.find((h) => h.headerStart >= start);
+      const end = nextHeader ? nextHeader.headerStart : working.length;
+      const slice = working.slice(start, end);
+      if (extractPayoutNumbers(slice, true).length > 0) {
+        sectionText.set('currency', slice);
+        break;
+      }
+    }
+  }
+
+  const samplesSlice = sectionText.get('samples');
+  if (samplesSlice !== undefined) {
+    const nums = extractPayoutNumbers(samplesSlice, false);
+    if (nums.length >= 3) {
+      deltas.commonSamples = nums[0];
+      deltas.rareSamples = nums[1];
+      deltas.superSamples = nums[2];
+      samplesAmbiguous = false;
+    } else if (nums.length === 2) {
+      deltas.commonSamples = nums[0];
+      deltas.rareSamples = nums[1];
+      deltas.superSamples = 0;
+      samplesAmbiguous = true;
+    } else if (nums.length === 1) {
+      deltas.commonSamples = nums[0];
+      deltas.rareSamples = 0;
+      deltas.superSamples = 0;
+      samplesAmbiguous = true;
+    }
+  }
+
+  const currencySlice = sectionText.get('currency');
+  if (currencySlice !== undefined) {
+    const nums = extractPayoutNumbers(currencySlice, true);
+    if (nums.length >= 1) {
+      deltas.requisition = nums[0];
+    }
+    if (nums.length >= 2) {
+      deltas.medals = nums[1];
+    }
+  }
+
+  const xpSlice = sectionText.get('xp');
+  if (xpSlice !== undefined) {
+    const nums = extractPayoutNumbers(xpSlice, true);
+    if (nums.length >= 1) {
+      xp = nums[0];
+    }
+  }
+
+  const matchedFields = (Object.keys(deltas) as ResourceKey[]).filter(
+    (key) => typeof deltas[key] === 'number' && (deltas[key] ?? 0) > 0
+  );
+
+  if (matchedFields.length === 0 && xp === undefined) {
+    warnings.push(
+      'Не удалось распознать награды SQUAD PAYOUT. Проверьте наличие секций SAMPLES / CURRENCY.'
+    );
+  }
+
+  return {
+    deltas,
+    ...(xp !== undefined ? { xp } : {}),
+    samplesAmbiguous,
+    matchedFields,
     warnings,
   };
 }

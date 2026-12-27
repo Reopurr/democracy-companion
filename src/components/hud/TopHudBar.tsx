@@ -184,7 +184,7 @@ export function TopHudBar({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#13181E] border border-[#374659] hover:border-[#FFE800] text-[12px] font-semibold text-[#E6EDF3] hd2-transition whitespace-nowrap"
           >
             <ScanText className="w-3.5 h-3.5 text-[#FFE800]" />
-            Вставить HUD (OCR)
+            Ресурсы / OCR
           </button>
 
           <div className="inline-flex items-center gap-1.5">

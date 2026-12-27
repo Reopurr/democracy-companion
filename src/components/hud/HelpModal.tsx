@@ -175,7 +175,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
               </div>
               <p className="text-[12px] text-[#CBD5E1] leading-relaxed">
                 Балансы в шапке редактируются кликом по числу или разом через{' '}
-                <strong className="text-[#E6EDF3]">«Вставить HUD (OCR)»</strong>.
+                <strong className="text-[#E6EDF3]">«Ресурсы / OCR»</strong>.
                 Тумблер <strong className="text-[#FFE800]">«Списывать валюту»</strong>:{' '}
                 <em>Выкл</em> — отмечайте уже купленное без изменения баланса;{' '}
                 <em>Вкл</em> — новая покупка вычитает цену, снятие галочки возвращает обратно.

@@ -320,6 +320,20 @@ R
 
 Level 23`;
 
+export const SAMPLE_PAYOUT_OCR_TEXT = `SQUAD PAYOUT
+
+SAMPLES
+23
+3
+
+CURRENCY
+R
+5,315
+10
+
+XP
+1,185`;
+
 export function clampResourceValue(key: ResourceKey, raw: number): number {
   const { min, max } = RESOURCE_LIMITS[key];
   if (!Number.isFinite(raw)) return min;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { STRATAGEM_BY_ID } from '../../data/stratagems';
+import { STRATAGEM_BY_ID, STRATAGEMS } from '../../data/stratagems';
 import { WARBONDS } from '../../data/warbonds';
 import { createCleanProfile, createSandboxPreset } from '../../store/profileStorage';
 import {
@@ -463,6 +463,335 @@ describe('loadoutSolver', () => {
       assert.notEqual(
         defBoosterRes.slots.booster?.id,
         'booster-stamina-enhancement'
+      );
+    }
+  });
+
+  it('caps sentries in Solo Carry on Eradicate and Defense, and penalizes unupgraded Robotics < T2', () => {
+    const sandbox = createSandboxPreset();
+    const lowRoboticsSandbox: UserProfile = {
+      ...sandbox,
+      unlockAll: false,
+      unlockedStratagems: STRATAGEMS.map((s) => s.id),
+      shipModuleTiers: {
+        ...sandbox.shipModuleTiers,
+        patriotic: 5,
+        orbital: 5,
+        hangar: 5,
+        bridge: 5,
+        engineering: 5,
+        robotics: 1,
+      },
+    };
+
+    // Sandbox (Robotics T5): Solo Carry on Eradicate caps sentries at <= 2
+    for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+      for (const difficulty of ['d1_d4', 'd5_d7', 'd8_d10'] as const) {
+        const res = solveLoadout(
+          {
+            faction,
+            missionType: 'eradicate',
+            difficulty,
+            playstyle: 'solo_carry',
+            partyGap: 'balanced',
+            takenBoosters: [],
+          },
+          sandbox
+        );
+        const sentries = getSelectedStratagems(res).filter((s) =>
+          s.tags.includes('sentry')
+        );
+        assert.ok(
+          sentries.length <= 2,
+          `Expected <= 2 sentries on eradicate/${faction}/${difficulty}, got ${sentries.map((s) => s.id).join(', ')}`
+        );
+      }
+
+      // Low Robotics (< T2) on D5-D10: max 1 sentry on eradicate
+      for (const difficulty of ['d5_d7', 'd8_d10'] as const) {
+        const res = solveLoadout(
+          {
+            faction,
+            missionType: 'eradicate',
+            difficulty,
+            playstyle: 'solo_carry',
+            partyGap: 'balanced',
+            takenBoosters: [],
+          },
+          lowRoboticsSandbox
+        );
+        const sentries = getSelectedStratagems(res).filter((s) =>
+          s.tags.includes('sentry')
+        );
+        assert.ok(
+          sentries.length <= 1,
+          `Expected <= 1 sentry with Robotics < T2 on eradicate/${faction}/${difficulty}, got ${sentries.map((s) => s.id).join(', ')}`
+        );
+        assert.ok(
+          res.synergyNotesRu.some((n) => n.includes('Роботехнический цех')),
+          'Expected Robotics < T2 info banner'
+        );
+      }
+
+      // Defense: up to 3 sentries with T5, up to 2 with Robotics < T2 on D8-D10
+      const defHigh = solveLoadout(
+        {
+          faction,
+          missionType: 'defense',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+        },
+        sandbox
+      );
+      assert.ok(
+        getSelectedStratagems(defHigh).filter((s) => s.tags.includes('sentry')).length <= 3
+      );
+
+      const defLow = solveLoadout(
+        {
+          faction,
+          missionType: 'defense',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+        },
+        lowRoboticsSandbox
+      );
+      assert.ok(
+        getSelectedStratagems(defLow).filter((s) => s.tags.includes('sentry')).length <= 2
+      );
+    }
+
+    // Score penalty check: Robotics < T2 lowers sentry score significantly vs Robotics T3+
+    const sentryHigh = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'eradicate',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { stratagem1: 'a-ac-8-autocannon-sentry' },
+      },
+      sandbox
+    );
+    const sentryLow = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'eradicate',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { stratagem1: 'a-ac-8-autocannon-sentry' },
+      },
+      lowRoboticsSandbox
+    );
+    const highScore = sentryHigh.slots.stratagem1?.score ?? 0;
+    const lowScore = sentryLow.slots.stratagem1?.score ?? 0;
+    assert.ok(
+      highScore - lowScore >= 3.0,
+      `Expected Robotics < T2 penalty >= 3.0 (${highScore} vs ${lowScore})`
+    );
+    assert.ok(
+      !sentryHigh.synergyNotesRu.some((n) => n.includes('Роботехнический цех')),
+      'Did not expect Robotics < T2 banner when Robotics is T5'
+    );
+  });
+
+  it('orders EAT-17 slightly below GR-8/LAS-99 and keeps E/AT-12 below them outside Defense', () => {
+    const sandbox = createSandboxPreset();
+    const scoreFor = (
+      id: string,
+      faction: 'terminids' | 'automatons' | 'illuminate',
+      missionType: 'standard' | 'blitz' | 'eradicate' | 'defense',
+      difficulty: 'd1_d4' | 'd5_d7' | 'd8_d10'
+    ) =>
+      solveLoadout(
+        {
+          faction,
+          missionType,
+          difficulty,
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: { stratagem1: id },
+        },
+        sandbox
+      ).slots.stratagem1?.score ?? 0;
+
+    // EAT-17 is 0.4–0.6 below GR-8 and LAS-99 across all mission types on D5-D7 & D8-D10
+    for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+      for (const missionType of ['standard', 'blitz', 'eradicate', 'defense'] as const) {
+        for (const difficulty of ['d1_d4', 'd5_d7', 'd8_d10'] as const) {
+          const eat = scoreFor('eat-17-expendable-anti-tank', faction, missionType, difficulty);
+          const gr8 = scoreFor('gr-8-recoilless-rifle', faction, missionType, difficulty);
+          const las = scoreFor('las-99-quasar-cannon', faction, missionType, difficulty);
+
+          const gapGr8 = Math.round((gr8 - eat) * 10) / 10;
+          const gapLas = Math.round((las - eat) * 10) / 10;
+          assert.ok(
+            gapGr8 >= 0.4 && gapGr8 <= 0.6,
+            `Expected GR-8 - EAT-17 in [0.4, 0.6] on ${faction}/${missionType}/${difficulty}, got ${gapGr8} (${gr8} vs ${eat})`
+          );
+          assert.ok(
+            gapLas >= 0.4 && gapLas <= 0.6,
+            `Expected LAS-99 - EAT-17 in [0.4, 0.6] on ${faction}/${missionType}/${difficulty}, got ${gapLas} (${las} vs ${eat})`
+          );
+
+          const eat12 = scoreFor('e-at-12-anti-tank-emplacement', faction, missionType, difficulty);
+          if (missionType === 'defense') {
+            assert.ok(
+              eat12 > gr8 && eat12 > las,
+              `Expected E/AT-12 > GR-8 & LAS-99 on defense/${faction}/${difficulty} (${eat12} vs ${gr8}/${las})`
+            );
+          } else {
+            assert.ok(
+              eat12 < gr8 && eat12 < las,
+              `Expected E/AT-12 < GR-8 & LAS-99 on ${missionType}/${faction}/${difficulty} (${eat12} vs ${gr8}/${las})`
+            );
+          }
+        }
+      }
+    }
+  });
+
+  it('adjusts weights across difficulty tiers D1-D4 vs D5-D7 vs D8-D10 and prints difficulty in clipboard', () => {
+    const sandbox = createSandboxPreset();
+    const scoreOf = (
+      id: string,
+      difficulty: 'd1_d4' | 'd5_d7' | 'd8_d10',
+      faction: 'terminids' | 'automatons' | 'illuminate' = 'terminids'
+    ) =>
+      solveLoadout(
+        {
+          faction,
+          missionType: 'standard',
+          difficulty,
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            primary: 'ar-23-liberator',
+            secondary: 'p-2-peacemaker',
+            grenade: 'g-12-high-explosive',
+            stratagem1: id,
+          },
+        },
+        sandbox
+      ).slots.stratagem1?.score ?? 0;
+
+    // D1-D4 boosts chaff/sentries vs D8-D10
+    assert.ok(scoreOf('a-mg-43-machine-gun-sentry', 'd1_d4') > scoreOf('a-mg-43-machine-gun-sentry', 'd8_d10'));
+    assert.ok(scoreOf('m-105-stalwart', 'd1_d4') > scoreOf('m-105-stalwart', 'd8_d10'));
+
+    // D5-D7 & D8-D10 boost mobile AT / AA vs D1-D4
+    for (const id of [
+      'gr-8-recoilless-rifle',
+      'las-99-quasar-cannon',
+      'faf-14-spear',
+      'orbital-railcannon-strike',
+    ]) {
+      assert.ok(
+        scoreOf(id, 'd5_d7') > scoreOf(id, 'd1_d4'),
+        `Expected ${id} higher on D5-D7 than D1-D4`
+      );
+      assert.ok(
+        scoreOf(id, 'd8_d10') > scoreOf(id, 'd1_d4'),
+        `Expected ${id} higher on D8-D10 than D1-D4`
+      );
+    }
+
+    // D8-D10 clipboard displays selected difficulty tier
+    const d1Res = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd1_d4',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    assert.ok(formatLoadoutForClipboard(d1Res).includes('D1–D4'));
+
+    const d8Res = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    assert.ok(formatLoadoutForClipboard(d8Res).includes('D8–D10'));
+
+    // Anti-breach + heavy AT guaranteed on D8-D10 Sandbox Solo Carry
+    const antiBreachIds = new Set([
+      'orbital-napalm-barrage',
+      'orbital-gas-strike',
+      'orbital-gatling-barrage',
+      'eagle-airstrike',
+      'eagle-strafing-run',
+      'eagle-napalm-airstrike',
+      'eagle-gas-airstrike',
+      'eagle-cluster-bomb',
+      'orbital-airburst-strike',
+      'orbital-380mm-he-barrage',
+      'orbital-120mm-he-barrage',
+      'orbital-laser',
+      'md-8-gas-mines',
+      'eat-700-expendable-napalm',
+    ]);
+    const heavyAtIds = new Set([
+      'gr-8-recoilless-rifle',
+      'las-99-quasar-cannon',
+      'faf-14-spear',
+      'eat-17-expendable-anti-tank',
+      'mls-4x-commando',
+      'eat-411-leveller',
+      'e-at-12-anti-tank-emplacement',
+      'orbital-railcannon-strike',
+      'orbital-precision-strike',
+      'eagle-500kg-bomb',
+      'ms-11-solo-silo',
+      'b-100-portable-hellbomb',
+      'amw-20-apex',
+      'rs-422-railgun',
+      '40-k-meltagun',
+      'di-2-shield-piercer',
+      'td-220-bastion-mk-xvi',
+      'exo-45-patriot-exosuit',
+      'exo-49-emancipator-exosuit',
+      'exo-51-lumberer',
+      'bom-30-stone-burner',
+    ]);
+    for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+      const res = solveLoadout(
+        {
+          faction,
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+        },
+        sandbox
+      );
+      const strats = getSelectedStratagems(res);
+      assert.ok(
+        strats.some((s) => antiBreachIds.has(s.id)),
+        `Expected at least 1 anti-breach on D8-D10/${faction}, got ${strats.map((s) => s.id).join(', ')}`
+      );
+      assert.ok(
+        strats.some((s) => heavyAtIds.has(s.id)),
+        `Expected at least 1 heavy AT on D8-D10/${faction}, got ${strats.map((s) => s.id).join(', ')}`
       );
     }
   });

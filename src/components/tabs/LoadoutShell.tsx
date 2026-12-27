@@ -31,6 +31,7 @@ import {
 import { useProfiles } from '@/store/ProfileContext';
 import type {
   ArmorClass,
+  DifficultyTier,
   FactionId,
   LanguageMode,
   LoadoutSlotItem,
@@ -48,6 +49,32 @@ const MISSION_TYPES: Array<{ id: MissionTypeId; labelEn: string; labelRu: string
   { id: 'blitz', labelEn: 'Блиц (12м)', labelRu: 'Блиц (12м)' },
   { id: 'eradicate', labelEn: 'Eradicate (15м)', labelRu: 'Истребление (15м)' },
   { id: 'defense', labelEn: 'Защита точки (20м)', labelRu: 'Защита точки (20м)' },
+];
+
+const DIFFICULTY_TIERS: Array<{
+  id: DifficultyTier;
+  code: string;
+  label: string;
+  hint: string;
+}> = [
+  {
+    id: 'd1_d4',
+    code: 'D1–D4',
+    label: 'Лёгкая',
+    hint: 'Минимум тяжёлой брони, нет Драконов · выше вес зачистки мелочи и турелей',
+  },
+  {
+    id: 'd5_d7',
+    code: 'D5–D7',
+    label: 'Высокая',
+    hint: 'Драконы, Титаны/Халки/Страйдеры · рост веса мобильного АТ и ПВО',
+  },
+  {
+    id: 'd8_d10',
+    code: 'D8–D10',
+    label: 'Макс.',
+    hint: 'Плотные бричи и элитки · приоритет анти-брича и тяжёлого АТ',
+  },
 ];
 
 const PLAYSTYLES: Array<{
@@ -357,6 +384,7 @@ export function LoadoutShell() {
   const languageMode = state.settings.languageMode;
   const isRu = languageMode === 'ru';
   const { faction, missionType } = loadoutSelection;
+  const [difficulty, setDifficulty] = useState<DifficultyTier>('d8_d10');
   const [playstyle, setPlaystyle] = useState<PlaystyleId>('solo_carry');
   const [partyGap, setPartyGap] = useState<PartyGapModifier>('balanced');
   const [takenBoosters, setTakenBoosters] = useState<string[]>([]);
@@ -378,6 +406,7 @@ export function LoadoutShell() {
         {
           faction,
           missionType,
+          difficulty,
           playstyle,
           partyGap,
           takenBoosters,
@@ -389,6 +418,7 @@ export function LoadoutShell() {
     [
       faction,
       missionType,
+      difficulty,
       playstyle,
       partyGap,
       takenBoosters,
@@ -518,6 +548,42 @@ export function LoadoutShell() {
                 );
               })}
             </div>
+          </div>
+
+          {/* Difficulty Tier */}
+          <div className="space-y-1.5">
+            <div className="text-[12px] font-medium text-[#CBD5E1]">Сложность</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {DIFFICULTY_TIERS.map((tier) => {
+                const active = difficulty === tier.id;
+                return (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    onClick={() => setDifficulty(tier.id)}
+                    className={`flex flex-col items-center px-2 py-1.5 border hd2-transition ${
+                      active
+                        ? 'bg-[#FFE800] text-[#0B0E11] border-[#FFE800]'
+                        : 'bg-[#0B0E11] border-[#263140] text-[#CBD5E1] hover:border-[#475569]'
+                    }`}
+                  >
+                    <span className="font-mono text-[11px] font-bold leading-tight">
+                      {tier.code}
+                    </span>
+                    <span
+                      className={`text-[10px] leading-tight mt-0.5 ${
+                        active ? 'text-[#0B0E11]/80 font-semibold' : 'text-[#94A3B8]'
+                      }`}
+                    >
+                      {tier.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[10px] text-[#94A3B8] leading-snug">
+              {DIFFICULTY_TIERS.find((t) => t.id === difficulty)?.hint}
+            </p>
           </div>
 
           {/* Playstyle */}

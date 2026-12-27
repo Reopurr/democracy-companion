@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { RESOURCE_LIMITS, SAMPLE_HUD_OCR_TEXT } from '../../data/constants';
+import {
+  RESOURCE_LIMITS,
+  SAMPLE_HUD_OCR_TEXT,
+  SAMPLE_PAYOUT_OCR_TEXT,
+} from '../../data/constants';
 import { createSandboxPreset } from '../../store/profileStorage';
-import { parseHudOcr } from '../hudOcrParser';
+import {
+  detectOcrMode,
+  parseHudOcr,
+  parseSquadPayoutOcr,
+} from '../hudOcrParser';
 
 describe('hudOcrParser & medals cap 350', () => {
   it('uses updated medals cap of 350 while keeping rareSamples cap at 250', () => {
@@ -398,5 +406,116 @@ Super Samples 88 / l00`;
       requisition: 16373,
       level: 23,
     });
+  });
+});
+
+describe('detectOcrMode & parseSquadPayoutOcr', () => {
+  it('detects hud vs payout mode accurately', () => {
+    assert.equal(detectOcrMode(SAMPLE_HUD_OCR_TEXT), 'hud');
+    assert.equal(detectOcrMode('940\n83 / 250'), 'hud');
+    assert.equal(detectOcrMode('16 373 Р\nУр. 23'), 'hud');
+    assert.equal(detectOcrMode(''), 'hud');
+    assert.equal(detectOcrMode(SAMPLE_PAYOUT_OCR_TEXT), 'payout');
+    assert.equal(
+      detectOcrMode('ВЫПЛАТА ОТРЯДУ\nОБРАЗЦЫ 12 4\nВАЛЮТА 4 200 10\nОПЫТ 950'),
+      'payout'
+    );
+  });
+
+  it('parses the real SQUAD PAYOUT dump (2 sample types, R artifact ignored, XP badge)', () => {
+    const res = parseSquadPayoutOcr(SAMPLE_PAYOUT_OCR_TEXT);
+    assert.deepEqual(res.deltas, {
+      commonSamples: 23,
+      rareSamples: 3,
+      superSamples: 0,
+      requisition: 5315,
+      medals: 10,
+    });
+    assert.equal(res.xp, 1185);
+    assert.equal(res.samplesAmbiguous, true);
+    assert.equal(res.warnings.length, 0);
+
+    const inline = 'SQUAD PAYOUT SAMPLES: 23, 3 CURRENCY: R, 5,315, 10 XP: 1,185';
+    assert.equal(detectOcrMode(inline), 'payout');
+    const inlineRes = parseSquadPayoutOcr(inline);
+    assert.deepEqual(inlineRes.deltas, {
+      commonSamples: 23,
+      rareSamples: 3,
+      superSamples: 0,
+      requisition: 5315,
+      medals: 10,
+    });
+    assert.equal(inlineRes.xp, 1185);
+    assert.equal(inlineRes.samplesAmbiguous, true);
+  });
+
+  it('handles 3 sample types (unambiguous) and 1 sample type (ambiguous)', () => {
+    const threeSamples = `SQUAD PAYOUT
+SAMPLES
+18
+12
+6
+CURRENCY
+R
+7,450
+15
+XP
+2,040`;
+    const res3 = parseSquadPayoutOcr(threeSamples);
+    assert.deepEqual(res3.deltas, {
+      commonSamples: 18,
+      rareSamples: 12,
+      superSamples: 6,
+      requisition: 7450,
+      medals: 15,
+    });
+    assert.equal(res3.samplesAmbiguous, false);
+    assert.equal(res3.xp, 2040);
+
+    const oneSample = `SQUAD PAYOUT
+SAMPLES
+7
+CURRENCY
+3,100
+8`;
+    const res1 = parseSquadPayoutOcr(oneSample);
+    assert.deepEqual(res1.deltas, {
+      commonSamples: 7,
+      rareSamples: 0,
+      superSamples: 0,
+      requisition: 3100,
+      medals: 8,
+    });
+    assert.equal(res1.samplesAmbiguous, true);
+    assert.equal(res1.xp, undefined);
+  });
+
+  it('parses Russian SQUAD PAYOUT dump with spaced thousands and Cyrillic Р', () => {
+    const ruDump = `ВЫПЛАТА ОТРЯДУ
+
+ОБРАЗЦЫ
+19
+11
+3
+
+ВАЛЮТА
+Р
+6 420
+12
+
+ОПЫТ
+1 840`;
+    assert.equal(detectOcrMode(ruDump), 'payout');
+    const res = parseSquadPayoutOcr(ruDump);
+    assert.deepEqual(res.deltas, {
+      commonSamples: 19,
+      rareSamples: 11,
+      superSamples: 3,
+      requisition: 6420,
+      medals: 12,
+    });
+    assert.equal(res.samplesAmbiguous, false);
+    assert.equal(res.xp, 1840);
+    assert.equal(res.warnings.length, 0);
   });
 });
