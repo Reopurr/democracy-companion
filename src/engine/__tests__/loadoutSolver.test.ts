@@ -75,21 +75,18 @@ describe('loadoutSolver', () => {
         const backpacks = strats.filter((s) => s.tags.includes('backpack')).length;
         const exosuits = strats.filter((s) => s.tags.includes('exosuit')).length;
         const emplacements = strats.filter((s) => s.tags.includes('emplacement')).length;
-        const permSupports = strats.filter(
-          (s) => s.tags.includes('support_weapon') && !s.tags.includes('expendable')
+        const totalSupports = strats.filter(
+          (s) => s.tags.includes('support_weapon') || s.tags.includes('expendable')
         ).length;
-        const expendables = strats.filter((s) => s.tags.includes('expendable')).length;
 
         assert.ok(eagles <= 2, `Too many eagles: ${eagles}`);
         assert.ok(backpacks <= 1, `Too many backpacks: ${backpacks}`);
         assert.ok(exosuits <= 1, `Too many exosuits: ${exosuits}`);
         assert.ok(emplacements <= 1, `Too many emplacements: ${emplacements}`);
-        assert.ok(permSupports <= 1, `Too many permanent support weapons: ${permSupports}`);
-        if (missionType !== 'defense') {
-          assert.ok(permSupports + expendables <= 1, 'Unexpected 2nd support weapon outside defense');
-        } else {
-          assert.ok(permSupports + expendables <= 2);
-        }
+        assert.ok(
+          totalSupports <= 1,
+          `Too many support weapons (including expendables) on ${faction}/${missionType}: ${totalSupports}`
+        );
 
         // All 4 roles covered in Solo Carry on Sandbox
         assert.ok(res.coverage.chaff > 0);
@@ -794,5 +791,182 @@ describe('loadoutSolver', () => {
         `Expected at least 1 heavy AT on D8-D10/${faction}, got ${strats.map((s) => s.id).join(', ')}`
       );
     }
+  });
+
+  it('never picks two support weapons (including expendables like EAT-17) on Automatons Defense D8-D10 Solo Carry', () => {
+    const sandbox = createSandboxPreset();
+    const isSupportWeapon = (id: string) => {
+      const strat = STRATAGEM_BY_ID[id];
+      return Boolean(
+        strat && (strat.tags.includes('support_weapon') || strat.tags.includes('expendable'))
+      );
+    };
+
+    const stratSlotKeys: LoadoutSlotKey[] = [
+      'stratagem1',
+      'stratagem2',
+      'stratagem3',
+      'stratagem4',
+    ];
+
+    for (const partyGap of ['balanced', 'anti_tank'] as const) {
+      const res = solveLoadout(
+        {
+          faction: 'automatons',
+          missionType: 'defense',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap,
+          takenBoosters: [],
+        },
+        sandbox
+      );
+
+      const strats = getSelectedStratagems(res);
+      assert.equal(strats.length, 4);
+
+      const supportStrats = strats.filter((s) => isSupportWeapon(s.id));
+      assert.ok(
+        supportStrats.length <= 1,
+        `Expected <= 1 support weapon on automatons/defense/d8_d10/${partyGap}, got ${supportStrats.map((s) => s.id).join(', ')}`
+      );
+
+      const selectedIds = new Set(strats.map((s) => s.id));
+      assert.ok(
+        !(selectedIds.has('gr-8-recoilless-rifle') && selectedIds.has('eat-17-expendable-anti-tank')),
+        `Did not expect both GR-8 and EAT-17 in the same loadout (${Array.from(selectedIds).join(', ')})`
+      );
+
+      // Verify alternatives: when a support weapon is already in the build,
+      // other slots must not offer a second support weapon, while the support slot itself
+      // still offers 1-for-1 support weapon alternatives (e.g. Quasar, EAT-17).
+      if (supportStrats.length === 1) {
+        const supportSlotId = supportStrats[0].id;
+        for (const key of stratSlotKeys) {
+          const slot = res.slots[key];
+          assert.ok(slot);
+          if (slot.id === supportSlotId) {
+            assert.ok(
+              slot.alternatives.some((alt) => isSupportWeapon(alt.id)),
+              `Expected 1-for-1 support weapon alternatives in support slot ${key} (${slot.id})`
+            );
+          } else {
+            const illegalAlts = slot.alternatives.filter((alt) => isSupportWeapon(alt.id));
+            assert.equal(
+              illegalAlts.length,
+              0,
+              `Did not expect support weapons in alternatives of non-support slot ${key} (${slot.id}): ${illegalAlts.map((a) => a.id).join(', ')}`
+            );
+          }
+        }
+      }
+    }
+
+    // Natural Automatons Defense D8-D10 Solo Carry build where GR-8 is chosen without overrides
+    // (e.g. Robotics T1, both GR-8 and EAT-17 unlocked):
+    // solver must NOT put EAT-17 in a second slot alongside GR-8,
+    // GR-8's own slot still offers Quasar and EAT-17 as 1-for-1 replacements,
+    // and the other 3 slots must not offer any support weapon in alternatives.
+    const lowRoboticsProfile: UserProfile = {
+      ...sandbox,
+      unlockAll: false,
+      unlockedStratagems: STRATAGEMS.map((s) => s.id),
+      shipModuleTiers: {
+        ...sandbox.shipModuleTiers,
+        patriotic: 5,
+        orbital: 5,
+        hangar: 5,
+        bridge: 5,
+        engineering: 5,
+        robotics: 1,
+      },
+    };
+    const naturalDefenseRes = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'defense',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      lowRoboticsProfile
+    );
+    const naturalStrats = getSelectedStratagems(naturalDefenseRes);
+    assert.equal(naturalStrats.length, 4);
+    assert.equal(
+      naturalStrats.filter((s) => isSupportWeapon(s.id)).length,
+      1,
+      `Expected exactly 1 support weapon, got ${naturalStrats.map((s) => s.id).join(', ')}`
+    );
+    assert.ok(naturalStrats.some((s) => s.id === 'gr-8-recoilless-rifle'));
+    assert.ok(!naturalStrats.some((s) => s.id === 'eat-17-expendable-anti-tank'));
+
+    for (const key of stratSlotKeys) {
+      const slot = naturalDefenseRes.slots[key]!;
+      if (slot.id === 'gr-8-recoilless-rifle') {
+        assert.ok(
+          slot.alternatives.some((a) => a.id === 'las-99-quasar-cannon'),
+          'Expected LAS-99 Quasar Cannon as 1-for-1 alternative in GR-8 slot'
+        );
+        assert.ok(
+          slot.alternatives.some((a) => a.id === 'eat-17-expendable-anti-tank'),
+          'Expected EAT-17 as 1-for-1 alternative in GR-8 slot'
+        );
+      } else {
+        const illegalAlts = slot.alternatives.filter((a) => isSupportWeapon(a.id));
+        assert.equal(
+          illegalAlts.length,
+          0,
+          `Did not expect any support weapon alternative in ${key} (${slot.id}), got ${illegalAlts.map((a) => a.id).join(', ')}`
+        );
+      }
+    }
+
+    // Explicit GR-8 override on Sandbox Defense D8-D10 Solo Carry:
+    // solver must not add EAT-17 (or any other support weapon) in remaining 3 slots or their alternatives.
+    const gr8Forced = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'defense',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { stratagem1: 'gr-8-recoilless-rifle' },
+      },
+      sandbox
+    );
+    const gr8Strats = getSelectedStratagems(gr8Forced);
+    assert.equal(gr8Strats.filter((s) => isSupportWeapon(s.id)).length, 1);
+    assert.ok(!gr8Strats.some((s) => s.id === 'eat-17-expendable-anti-tank'));
+    for (const key of ['stratagem2', 'stratagem3', 'stratagem4'] as const) {
+      const slot = gr8Forced.slots[key]!;
+      assert.ok(
+        !slot.alternatives.some((a) => isSupportWeapon(a.id)),
+        `Did not expect any support weapon alternative in ${key}`
+      );
+    }
+
+    // Manual override of GR-8 + EAT-17 must trigger hard-constraint warning
+    const manualConflict = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'defense',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: {
+          stratagem1: 'gr-8-recoilless-rifle',
+          stratagem2: 'eat-17-expendable-anti-tank',
+        },
+      },
+      sandbox
+    );
+    assert.ok(
+      manualConflict.warningsRu.some((w) => w.includes('жёстких ограничений')),
+      'Expected hard-constraint warning when GR-8 and EAT-17 are manually combined'
+    );
   });
 });

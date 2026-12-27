@@ -186,20 +186,8 @@ function hasTag(tags: RoleTag[] | undefined, tag: RoleTag): boolean {
   return Boolean(tags && tags.includes(tag));
 }
 
-function isPermanentSupport(s: Stratagem): boolean {
-  return hasTag(s.tags, 'support_weapon') && !hasTag(s.tags, 'expendable');
-}
-
-function isExpendableSupport(s: Stratagem): boolean {
-  return hasTag(s.tags, 'expendable');
-}
-
 function isSupportSlotItem(s: Stratagem): boolean {
-  return isPermanentSupport(s) || isExpendableSupport(s);
-}
-
-function allowSecondaryExpendable(request: LoadoutRequest): boolean {
-  return request.missionType === 'defense' || request.partyGap === 'anti_tank';
+  return hasTag(s.tags, 'support_weapon') || hasTag(s.tags, 'expendable');
 }
 
 function getShipTier(profile: UserProfile, dept: keyof UserProfile['shipModuleTiers']): number {
@@ -475,12 +463,10 @@ function isValidStratagemCombo(
   const ids = new Set<string>();
   let eagles = 0;
   let backpacks = 0;
-  let permanentSupports = 0;
   let totalSupports = 0;
   let exosuits = 0;
   let emplacements = 0;
   let sentries = 0;
-  const allowExtraExpendable = allowSecondaryExpendable(request);
   const maxSentries = getMaxSentries(request, profile);
 
   for (const s of combo) {
@@ -488,7 +474,6 @@ function isValidStratagemCombo(
     ids.add(s.id);
     if (hasTag(s.tags, 'eagle')) eagles += 1;
     if (hasTag(s.tags, 'backpack')) backpacks += 1;
-    if (isPermanentSupport(s)) permanentSupports += 1;
     if (isSupportSlotItem(s)) totalSupports += 1;
     if (hasTag(s.tags, 'exosuit')) exosuits += 1;
     if (hasTag(s.tags, 'emplacement')) emplacements += 1;
@@ -500,9 +485,7 @@ function isValidStratagemCombo(
   if (exosuits > 1) return false;
   if (emplacements > 1) return false;
   if (maxSentries !== null && sentries > maxSentries) return false;
-  if (permanentSupports > 1) return false;
-  if (!allowExtraExpendable && totalSupports > 1) return false;
-  if (allowExtraExpendable && totalSupports > 2) return false;
+  if (totalSupports > 1) return false;
 
   return true;
 }
@@ -650,19 +633,15 @@ function pickOptimalStratagemCombo(
   let bestScore = -Infinity;
 
   const current: Stratagem[] = [...fixedList];
-  const allowExtraExpendable = allowSecondaryExpendable(request);
   const maxSentries = getMaxSentries(request, profile);
 
   // Backtracking with hard constraint pruning
   let eagles = current.filter((s) => hasTag(s.tags, 'eagle')).length;
   let backpacks = current.filter((s) => hasTag(s.tags, 'backpack')).length;
-  let permSupports = current.filter(isPermanentSupport).length;
   let totalSupports = current.filter(isSupportSlotItem).length;
   let exosuits = current.filter((s) => hasTag(s.tags, 'exosuit')).length;
   let emplacements = current.filter((s) => hasTag(s.tags, 'emplacement')).length;
   let sentries = current.filter((s) => hasTag(s.tags, 'sentry')).length;
-
-  const maxSupportSlots = allowExtraExpendable ? 2 : 1;
 
   // Precompute max possible item score for branch bounding
   const maxItemScore = candidates.reduce(
@@ -698,7 +677,6 @@ function pickOptimalStratagemCombo(
       const s = candidates[i];
       const addEagle = hasTag(s.tags, 'eagle') ? 1 : 0;
       const addBackpack = hasTag(s.tags, 'backpack') ? 1 : 0;
-      const addPerm = isPermanentSupport(s) ? 1 : 0;
       const addSup = isSupportSlotItem(s) ? 1 : 0;
       const addExo = hasTag(s.tags, 'exosuit') ? 1 : 0;
       const addEmplacement = hasTag(s.tags, 'emplacement') ? 1 : 0;
@@ -707,8 +685,7 @@ function pickOptimalStratagemCombo(
       // Enforce hard constraints only on newly added items (so fixed manual overrides still complete)
       if (eagles + addEagle > 2 && addEagle > 0) continue;
       if (backpacks + addBackpack > 1 && addBackpack > 0) continue;
-      if (permSupports + addPerm > 1 && addPerm > 0) continue;
-      if (totalSupports + addSup > maxSupportSlots && addSup > 0) continue;
+      if (totalSupports + addSup > 1 && addSup > 0) continue;
       if (exosuits + addExo > 1 && addExo > 0) continue;
       if (emplacements + addEmplacement > 1 && addEmplacement > 0) continue;
       if (maxSentries !== null && sentries + addSentry > maxSentries && addSentry > 0) continue;
@@ -716,7 +693,6 @@ function pickOptimalStratagemCombo(
       current.push(s);
       eagles += addEagle;
       backpacks += addBackpack;
-      permSupports += addPerm;
       totalSupports += addSup;
       exosuits += addExo;
       emplacements += addEmplacement;
@@ -727,7 +703,6 @@ function pickOptimalStratagemCombo(
       current.pop();
       eagles -= addEagle;
       backpacks -= addBackpack;
-      permSupports -= addPerm;
       totalSupports -= addSup;
       exosuits -= addExo;
       emplacements -= addEmplacement;
@@ -1124,7 +1099,7 @@ export function solveLoadout(
   // Check hard constraint conflicts caused by manual overrides
   if (!isValidStratagemCombo(finalStratList, effectiveRequest, profile)) {
     warningsRu.push(
-      'Ручная замена нарушает одно из жёстких ограничений (рюкзак, постоянное оружие поддержки, обитаемая установка, мех, лимит Орлов или турелей).'
+      'Ручная замена нарушает одно из жёстких ограничений (рюкзак, оружие поддержки, обитаемая установка, мех, лимит Орлов или турелей).'
     );
   }
 
