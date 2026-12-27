@@ -552,19 +552,28 @@ interface CurrencyEntry {
   hasRPrefix: boolean;
   hasDotColonPrefix: boolean;
   hasGluedIconPrefix: boolean;
+  hasComma: boolean;
+  hasThousandsSeparator: boolean;
 }
 
 const CURRENCY_ENTRY_REGEX = new RegExp(
   // Branch 1: thousands-formatted number with optional spaced R/Р or :/. prefix
   `(?:(?<=^|\\s)([RР]|[:.]{1,2})[ \\t]+)?(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0\\u202F]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}{1,3}[ \\t]${DIGIT_CHAR}{3}(?!${DIGIT_CHAR}))(?![A-Za-zА-Яа-яЁё0-9])` +
     `|` +
-    // Branch 2: 1-2 glued non-digit icon chars immediately before 1-5 digits (e.g. Ö7, ©7, O7, ®12, R2850, :5)
-    `(?:^|(?<=\\s))([^\\d\\s]{1,2})(\\d{1,5})(?=\\s|$|[,;])` +
+    // Branch 2: 1-2 glued non-digit icon chars immediately before a number (e.g. Ö7, ©7, O7, ®12, R2850, R4,240, :5)
+    `(?:^|(?<=\\s))([^\\d\\s]{1,2})(\\d{1,3}(?:,\\d{3})+|\\d{1,5})(?=\\s|$|[,;])` +
     `|` +
     // Branch 3: standalone number with optional spaced R/Р or :/. prefix (e.g. R 2850, : 5, 10)
-    `(?:(?<=^|\\s)([RР]|[:.]{1,2})[ \\t]+)?(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}+)(?![A-Za-zА-Яа-яЁё0-9])`,
+    `(?:(?<=^|\\s)([RР]|[:.]{1,2})[ \\t]+)?(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}+)(?![A-Za-zА-Яа-яЁё0-9])` +
+    `|` +
+    // Branch 4: standalone R / Р anchor marker (e.g. on its own line "R\n4,240" or "R, 5,315")
+    `(?<![A-Za-zА-Яа-яЁё0-9])([RР])(?![A-Za-zА-Яа-яЁё0-9])`,
   'g'
 );
+
+function isValidMedalEntry(entry: CurrencyEntry): boolean {
+  return entry.value < 100 && !entry.hasComma && !entry.hasThousandsSeparator;
+}
 
 function extractCurrencyEntries(segment: string): CurrencyEntry[] {
   const cleaned = segment
@@ -572,6 +581,7 @@ function extractCurrencyEntries(segment: string): CurrencyEntry[] {
     .replace(/\+(?=[0-9OoОоlI|Ss])/g, ' ');
 
   const entries: CurrencyEntry[] = [];
+  let pendingR = false;
   CURRENCY_ENTRY_REGEX.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = CURRENCY_ENTRY_REGEX.exec(cleaned)) !== null) {
@@ -581,23 +591,30 @@ function extractCurrencyEntries(segment: string): CurrencyEntry[] {
         const prefix = match[1] ?? '';
         entries.push({
           value,
-          hasRPrefix: /^[RР]$/i.test(prefix),
+          hasRPrefix: pendingR || /^[RР]$/i.test(prefix),
           hasDotColonPrefix: /^[:.]{1,2}$/.test(prefix),
           hasGluedIconPrefix: false,
+          hasComma: match[2].includes(','),
+          hasThousandsSeparator: true,
         });
+        pendingR = false;
       }
     } else if (match[4] !== undefined) {
-      const value = Number.parseInt(match[4], 10);
-      if (Number.isFinite(value)) {
+      const value = fixNumericToken(match[4]);
+      if (value !== null) {
         const glued = match[3] ?? '';
         const isR = /^[RР]$/i.test(glued);
         const isDotColon = /^[:.]{1,2}$/.test(glued);
+        const hasComma = match[4].includes(',');
         entries.push({
           value,
-          hasRPrefix: isR,
+          hasRPrefix: pendingR || isR,
           hasDotColonPrefix: isDotColon,
           hasGluedIconPrefix: !isR && !isDotColon,
+          hasComma,
+          hasThousandsSeparator: hasComma,
         });
+        pendingR = false;
       }
     } else if (match[6] !== undefined) {
       const value = fixNumericToken(match[6]);
@@ -605,11 +622,16 @@ function extractCurrencyEntries(segment: string): CurrencyEntry[] {
         const prefix = match[5] ?? '';
         entries.push({
           value,
-          hasRPrefix: /^[RР]$/i.test(prefix),
+          hasRPrefix: pendingR || /^[RР]$/i.test(prefix),
           hasDotColonPrefix: /^[:.]{1,2}$/.test(prefix),
           hasGluedIconPrefix: false,
+          hasComma: false,
+          hasThousandsSeparator: false,
         });
+        pendingR = false;
       }
+    } else if (match[7] !== undefined) {
+      pendingR = true;
     }
   }
   return entries;
@@ -709,105 +731,146 @@ export function parseSquadPayoutOcr(rawText: string): SquadPayoutParseResult {
       ? extractPreHeaderCommonCandidate(working.slice(0, earliestHeaderStart))
       : undefined;
 
-  // Parse CURRENCY first so any escaped super-samples entry (e.g. ": 5") is available for SAMPLES
+  // Parse CURRENCY first so any escaped samples before R (e.g. "12\nR\n4,240")
+  // and any escaped super-samples entry after requisition (e.g. ": 5") are available for SAMPLES
+  const currencyLeadingSampleCandidates: number[] = [];
   let currencySuperCandidate: number | undefined;
   const currencySlice = sectionText.get('currency');
   if (currencySlice !== undefined) {
     const entries = extractCurrencyEntries(currencySlice);
-    if (entries.length >= 3) {
-      // First entry (large / after R) is requisition; among the remaining entries,
-      // extract an escaped super-sample (prefixed with : / . / :: or middle <= 15) and medals.
-      deltas.requisition = entries[0].value;
-      const rest = entries.slice(1);
-      const superIdx = rest.findIndex((entry) => entry.hasDotColonPrefix);
-      if (superIdx !== -1) {
-        currencySuperCandidate = rest[superIdx].value;
-        const medalEntry = rest.find((_, idx) => idx !== superIdx);
-        if (medalEntry) {
-          deltas.medals = medalEntry.value;
+    if (entries.length > 0) {
+      let reqIdx = entries.findIndex((entry) => entry.hasRPrefix);
+
+      if (reqIdx !== -1) {
+        // Any small numbers (<= 99) appearing before the R / Р anchor spilled over from SAMPLES
+        for (let i = 0; i < reqIdx; i += 1) {
+          const entry = entries[i];
+          if (entry.value <= 99 && !entry.hasThousandsSeparator) {
+            currencyLeadingSampleCandidates.push(entry.value);
+          }
         }
       } else {
-        const middle = rest[0];
-        const last = rest[rest.length - 1];
-        if (middle.value <= 15) {
-          currencySuperCandidate = middle.value;
-          deltas.medals = last.value;
-        } else if (last.hasGluedIconPrefix) {
-          deltas.medals = last.value;
-        } else {
-          deltas.medals = middle.value;
+        // No R / Р anchor detected: guard against a spilled sample (< 100) before requisition (>= 200 or comma-formatted)
+        reqIdx = 0;
+        if (entries.length >= 2 && entries[0].value < 100 && !entries[0].hasThousandsSeparator) {
+          const candidateIdx = entries.findIndex(
+            (entry, idx) => idx >= 1 && (entry.value >= 200 || entry.hasComma)
+          );
+          if (
+            candidateIdx !== -1 &&
+            entries
+              .slice(0, candidateIdx)
+              .every((entry) => entry.value < 100 && !entry.hasThousandsSeparator)
+          ) {
+            for (let i = 0; i < candidateIdx; i += 1) {
+              currencyLeadingSampleCandidates.push(entries[i].value);
+            }
+            reqIdx = candidateIdx;
+          }
         }
       }
-    } else if (entries.length === 2) {
-      deltas.requisition = entries[0].value;
-      deltas.medals = entries[1].value;
-    } else if (entries.length === 1) {
-      deltas.requisition = entries[0].value;
+
+      deltas.requisition = entries[reqIdx].value;
+      const rest = entries.slice(reqIdx + 1);
+
+      if (rest.length >= 2) {
+        // Among the entries after requisition, extract an escaped super-sample
+        // (prefixed with : / . / :: or middle <= 15) and medals (< 100, no thousands separator).
+        const superIdx = rest.findIndex((entry) => entry.hasDotColonPrefix);
+        if (superIdx !== -1) {
+          currencySuperCandidate = rest[superIdx].value;
+          const medalEntry = rest.find(
+            (entry, idx) => idx !== superIdx && isValidMedalEntry(entry)
+          );
+          if (medalEntry) {
+            deltas.medals = medalEntry.value;
+          }
+        } else {
+          const middle = rest[0];
+          const last = rest[rest.length - 1];
+          if (middle.value <= 15) {
+            currencySuperCandidate = middle.value;
+            if (isValidMedalEntry(last)) {
+              deltas.medals = last.value;
+            }
+          } else if (last.hasGluedIconPrefix && isValidMedalEntry(last)) {
+            deltas.medals = last.value;
+          } else if (isValidMedalEntry(middle)) {
+            deltas.medals = middle.value;
+          }
+        }
+      } else if (rest.length === 1) {
+        if (isValidMedalEntry(rest[0])) {
+          deltas.medals = rest[0].value;
+        }
+      }
     }
   }
 
   const samplesSlice = sectionText.get('samples');
-  if (samplesSlice !== undefined) {
-    let nums = extractPayoutNumbers(samplesSlice, false, true);
+  if (
+    samplesSlice !== undefined ||
+    currencyLeadingSampleCandidates.length > 0 ||
+    preHeaderCommonCandidate !== undefined ||
+    currencySuperCandidate !== undefined
+  ) {
+    let nums =
+      samplesSlice !== undefined ? extractPayoutNumbers(samplesSlice, false, true) : [];
 
-    if (nums.length >= 3) {
+    // Drop leading junk icon-twin "1" (e.g. "1 31") when commonSamples was already recovered above SQUAD PAYOUT
+    if (
+      preHeaderCommonCandidate !== undefined &&
+      nums.length === 2 &&
+      nums[0] === 1 &&
+      (currencySuperCandidate !== undefined ||
+        currencyLeadingSampleCandidates.length > 0 ||
+        nums[1] > 12)
+    ) {
+      nums = [nums[1]];
+    }
+
+    if (currencyLeadingSampleCandidates.length > 0) {
+      nums = [...nums, ...currencyLeadingSampleCandidates];
+    }
+
+    if (preHeaderCommonCandidate !== undefined) {
+      if (nums.length >= 2) {
+        deltas.commonSamples = preHeaderCommonCandidate;
+        deltas.rareSamples = nums[0];
+        deltas.superSamples = nums[1];
+        samplesAmbiguous = false;
+      } else if (nums.length === 1) {
+        deltas.commonSamples = preHeaderCommonCandidate;
+        deltas.rareSamples = nums[0];
+        deltas.superSamples = currencySuperCandidate ?? 0;
+        samplesAmbiguous = currencySuperCandidate === undefined;
+      } else {
+        deltas.commonSamples = preHeaderCommonCandidate;
+        deltas.rareSamples = 0;
+        deltas.superSamples = currencySuperCandidate ?? 0;
+        samplesAmbiguous = true;
+      }
+    } else if (nums.length >= 3) {
       deltas.commonSamples = nums[0];
       deltas.rareSamples = nums[1];
       deltas.superSamples = nums[2];
       samplesAmbiguous = false;
-    } else {
-      // Drop leading junk icon-twin "1" (e.g. "1 31") when commonSamples was already recovered above SQUAD PAYOUT
-      if (
-        preHeaderCommonCandidate !== undefined &&
-        nums.length === 2 &&
-        nums[0] === 1 &&
-        (currencySuperCandidate !== undefined || nums[1] > 12)
-      ) {
-        nums = [nums[1]];
-      }
-
-      if (preHeaderCommonCandidate !== undefined) {
-        if (nums.length === 2) {
-          deltas.commonSamples = preHeaderCommonCandidate;
-          deltas.rareSamples = nums[0];
-          deltas.superSamples = nums[1];
-          samplesAmbiguous = false;
-        } else if (nums.length === 1) {
-          deltas.commonSamples = preHeaderCommonCandidate;
-          deltas.rareSamples = nums[0];
-          deltas.superSamples = currencySuperCandidate ?? 0;
-          samplesAmbiguous = currencySuperCandidate === undefined;
-        } else {
-          deltas.commonSamples = preHeaderCommonCandidate;
-          deltas.rareSamples = 0;
-          deltas.superSamples = currencySuperCandidate ?? 0;
-          samplesAmbiguous = true;
-        }
-      } else if (nums.length === 2) {
-        deltas.commonSamples = nums[0];
-        deltas.rareSamples = nums[1];
-        deltas.superSamples = currencySuperCandidate ?? 0;
-        samplesAmbiguous = currencySuperCandidate === undefined;
-      } else if (nums.length === 1) {
-        deltas.commonSamples = nums[0];
-        deltas.rareSamples = 0;
-        deltas.superSamples = currencySuperCandidate ?? 0;
-        samplesAmbiguous = true;
-      } else if (currencySuperCandidate !== undefined) {
-        deltas.commonSamples = 0;
-        deltas.rareSamples = 0;
-        deltas.superSamples = currencySuperCandidate;
-        samplesAmbiguous = true;
-      }
+    } else if (nums.length === 2) {
+      deltas.commonSamples = nums[0];
+      deltas.rareSamples = nums[1];
+      deltas.superSamples = currencySuperCandidate ?? 0;
+      samplesAmbiguous = currencySuperCandidate === undefined;
+    } else if (nums.length === 1) {
+      deltas.commonSamples = nums[0];
+      deltas.rareSamples = 0;
+      deltas.superSamples = currencySuperCandidate ?? 0;
+      samplesAmbiguous = true;
+    } else if (currencySuperCandidate !== undefined) {
+      deltas.commonSamples = 0;
+      deltas.rareSamples = 0;
+      deltas.superSamples = currencySuperCandidate;
+      samplesAmbiguous = true;
     }
-  } else if (
-    preHeaderCommonCandidate !== undefined ||
-    currencySuperCandidate !== undefined
-  ) {
-    deltas.commonSamples = preHeaderCommonCandidate ?? 0;
-    deltas.rareSamples = 0;
-    deltas.superSamples = currencySuperCandidate ?? 0;
-    samplesAmbiguous = true;
   }
 
   const xpSlice = sectionText.get('xp');

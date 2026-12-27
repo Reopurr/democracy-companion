@@ -585,4 +585,101 @@ O7`;
     });
     assert.equal(res2.samplesAmbiguous, true);
   });
+
+  it('uses R / Р anchor in CURRENCY to recover samples spilled before R (real dump)', () => {
+    const spilledDump = `SQUAD PAYOUT
+SAMPLES
+16
+CURRENCY
+12
+R
+4,240
+6
+XP
+860`;
+
+    assert.equal(detectOcrMode(spilledDump), 'payout');
+    const res = parseSquadPayoutOcr(spilledDump);
+    assert.deepEqual(res.deltas, {
+      commonSamples: 16,
+      rareSamples: 12,
+      superSamples: 0,
+      requisition: 4240,
+      medals: 6,
+    });
+    assert.equal(res.samplesAmbiguous, true);
+    assert.equal(res.xp, 860);
+    assert.equal(res.warnings.length, 0);
+
+    // Cyrillic Р anchor variant
+    const ruSpilledDump = `ВЫПЛАТА ОТРЯДУ
+ОБРАЗЦЫ
+16
+ВАЛЮТА
+12
+Р
+4 240
+6
+ОПЫТ
+860`;
+    const ruRes = parseSquadPayoutOcr(ruSpilledDump);
+    assert.deepEqual(ruRes.deltas, {
+      commonSamples: 16,
+      rareSamples: 12,
+      superSamples: 0,
+      requisition: 4240,
+      medals: 6,
+    });
+    assert.equal(ruRes.samplesAmbiguous, true);
+    assert.equal(ruRes.xp, 860);
+  });
+
+  it('guards against swapped requisition and medals when R is missing and never assigns >= 100 to medals', () => {
+    const noRSpilled = `SQUAD PAYOUT
+SAMPLES
+16
+CURRENCY
+12
+4,240
+6
+XP
+860`;
+    const res = parseSquadPayoutOcr(noRSpilled);
+    assert.deepEqual(res.deltas, {
+      commonSamples: 16,
+      rareSamples: 12,
+      superSamples: 0,
+      requisition: 4240,
+      medals: 6,
+    });
+    assert.equal(res.samplesAmbiguous, true);
+    assert.equal(res.xp, 860);
+
+    const noRNoMedals = `SQUAD PAYOUT
+SAMPLES
+16
+CURRENCY
+12
+4,240`;
+    const resNoMedals = parseSquadPayoutOcr(noRNoMedals);
+    assert.equal(resNoMedals.deltas.medals, undefined);
+    assert.deepEqual(resNoMedals.deltas, {
+      commonSamples: 16,
+      rareSamples: 12,
+      superSamples: 0,
+      requisition: 4240,
+    });
+
+    const bogusLargeMedals = `SQUAD PAYOUT
+SAMPLES
+16
+12
+CURRENCY
+R
+4,240
+150`;
+    const resLarge = parseSquadPayoutOcr(bogusLargeMedals);
+    assert.equal(resLarge.deltas.requisition, 4240);
+    assert.equal(resLarge.deltas.medals, undefined);
+  });
 });
