@@ -27,6 +27,7 @@ import {
   getWarbondMedalsSpent,
   getWarbondProgress,
   isWarbondPageUnlocked,
+  matchesStratagemQuery,
 } from '../../engine/armoryHelpers';
 
 const COSMETIC_TYPES = new Set([
@@ -66,7 +67,7 @@ describe('SHIP_MODULES', () => {
 
 describe('STRATAGEMS', () => {
   it('has unique IDs, populates all 6 departments, preserves starter IDs, and valid ratings', () => {
-    assert.ok(STRATAGEMS.length >= 60);
+    assert.equal(STRATAGEMS.length, 95);
     const ids = new Set<string>();
 
     for (const s of STRATAGEMS) {
@@ -92,12 +93,27 @@ describe('STRATAGEMS', () => {
   });
 
   it('separates base R-cost stratagems by department from warbond stratagems', () => {
+    assert.equal(BASE_STRATAGEMS.length, 62);
+    assert.equal(WARBOND_STRATAGEMS.length, 33);
     assert.equal(BASE_STRATAGEMS.length + WARBOND_STRATAGEMS.length, STRATAGEMS.length);
+
+    const expectedBaseCounts: Record<string, number> = {
+      patriotic: 13,
+      orbital: 8,
+      hangar: 12,
+      bridge: 8,
+      engineering: 12,
+      robotics: 9,
+    };
 
     let deptSum = 0;
     for (const dept of SHIP_DEPARTMENTS) {
       const list = BASE_STRATAGEMS_BY_DEPT[dept];
-      assert.ok(list.length > 0, `Empty base department: ${dept}`);
+      assert.equal(
+        list.length,
+        expectedBaseCounts[dept],
+        `Unexpected base stratagem count for ${dept}`
+      );
       assert.ok(
         list.every((s) => !s.warbondId),
         `Found warbond stratagem inside base department: ${dept}`
@@ -118,6 +134,24 @@ describe('STRATAGEMS', () => {
     assert.equal(wbCounts.get('servants-of-freedom'), 1);
     assert.equal(wbCounts.get('borderline-justice'), 1);
     assert.equal(wbCounts.get('force-of-law'), 2);
+    assert.equal(wbCounts.get('siege-breakers'), 3);
+    assert.equal(wbCounts.get('exo-experts'), 3);
+    assert.equal(wbCounts.get('scope-of-authority'), 2);
+    assert.equal(wbCounts.get('desert-legionnaires'), 2);
+    assert.equal(wbCounts.get('castellans-creed'), 1);
+  });
+
+  it('matches stratagem search queries across hyphen/space variants and ё/е', () => {
+    const m10Matches = STRATAGEMS.filter((s) => matchesStratagemQuery(s, 'm-10')).map(
+      (s) => s.id
+    );
+    assert.ok(m10Matches.includes('m-102-fast-recon-vehicle'));
+    assert.ok(m10Matches.includes('m-103-supply-frv'));
+    assert.ok(m10Matches.includes('m-105-stalwart'));
+    assert.ok(m10Matches.includes('m-1000-maxigun'));
+
+    assert.equal(matchesStratagemQuery(STRATAGEM_BY_ID['eagle-500kg-bomb'], 'орёл'), true);
+    assert.equal(matchesStratagemQuery(STRATAGEM_BY_ID['m-103-supply-frv'], 'm10'), true);
   });
 });
 
@@ -217,6 +251,7 @@ describe('WARBONDS & bidirectional sync', () => {
       assert.ok(strat, `Unknown stratagemId ${item.stratagemId} referenced by ${item.id}`);
       assert.equal(strat.warbondId, item.warbondId);
       assert.equal(strat.warbondItemId, item.id);
+      assert.equal(strat.nameRu, item.nameRu, `nameRu mismatch between stratagem ${strat.id} and warbond item ${item.id}`);
       assert.equal(WARBOND_STRATAGEM_ITEM_BY_STRATAGEM_ID[strat.id]?.id, item.id);
     }
   });

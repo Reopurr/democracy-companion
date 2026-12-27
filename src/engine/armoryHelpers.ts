@@ -4,6 +4,7 @@ import type {
   ShipModule,
   ShipModuleDepartmentId,
   SpendableResourceKey,
+  Stratagem,
   Warbond,
   WarbondPage,
 } from '@/types';
@@ -168,4 +169,39 @@ export function getRemainingShipModulesCost(
     .filter((m) => m.tier > (shipModuleTiers[m.department] ?? 0))
     .map((m) => m.cost);
   return sumResourceCosts(costs);
+}
+
+export function normalizeSearchText(value: string): string {
+  return value.trim().toLowerCase().replace(/ё/g, 'е');
+}
+
+function compactSearchText(value: string): string {
+  return normalizeSearchText(value).replace(/[\s\-_\/"«»'.,:\[\]()]+/g, '');
+}
+
+export function matchesStratagemQuery(
+  strat: Pick<Stratagem, 'id' | 'nameEn' | 'nameRu'>,
+  rawQuery: string
+): boolean {
+  const q = normalizeSearchText(rawQuery);
+  if (!q) return true;
+
+  if (
+    normalizeSearchText(strat.nameEn).includes(q) ||
+    normalizeSearchText(strat.nameRu).includes(q) ||
+    normalizeSearchText(strat.id).includes(q)
+  ) {
+    return true;
+  }
+
+  const compactQ = compactSearchText(rawQuery);
+  if (compactQ.length >= 2) {
+    return (
+      compactSearchText(strat.nameEn).includes(compactQ) ||
+      compactSearchText(strat.nameRu).includes(compactQ) ||
+      compactSearchText(strat.id).includes(compactQ)
+    );
+  }
+
+  return false;
 }

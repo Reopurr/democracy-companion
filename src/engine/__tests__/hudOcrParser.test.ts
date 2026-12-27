@@ -258,4 +258,145 @@ Super Samples 88 / l00`;
     });
     assert.equal(positional.warnings.length, 1);
   });
+
+  it('parses the exact real Russian HUD OCR dump with spaced thousands and Уровень', () => {
+    const raw = `30 980 R
+940
+
+83
+/350
+
+36
+
+177
+
+27
+
+Уровень 23`;
+
+    const res = parseHudOcr(raw);
+    assert.deepEqual(res.values, {
+      requisition: 30980,
+      superCredits: 940,
+      medals: 83,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+      level: 23,
+    });
+    assert.equal(res.warnings.length, 0);
+  });
+
+  it('parses Russian OCR variants (Ур., УР., NBSP, Cyrillic Р, omitted R, /250, glued Р, row-merged)', () => {
+    const urDot = `16\u00A0373 R
+940
+
+83
+/350
+
+36
+
+177
+
+27
+
+Ур. 23`;
+    assert.deepEqual(parseHudOcr(urDot).values, {
+      requisition: 16373,
+      superCredits: 940,
+      medals: 83,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+      level: 23,
+    });
+
+    const cyrillicR = `16 373 Р
+940
+
+83
+/250
+
+36
+
+177
+
+27
+
+УР. 23`;
+    assert.deepEqual(parseHudOcr(cyrillicR).values, {
+      requisition: 16373,
+      superCredits: 940,
+      medals: 83,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+      level: 23,
+    });
+
+    const omittedR = `16 373
+940
+
+83
+/350
+
+36
+
+177
+
+27
+
+Уровень 23`;
+    assert.deepEqual(parseHudOcr(omittedR).values, {
+      requisition: 16373,
+      superCredits: 940,
+      medals: 83,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+      level: 23,
+    });
+
+    const gluedCyrillicR = `30 980Р
+940
+
+83
+/350
+
+36
+
+177
+
+27
+
+Ур. 23`;
+    assert.deepEqual(parseHudOcr(gluedCyrillicR).values, {
+      requisition: 30980,
+      superCredits: 940,
+      medals: 83,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+      level: 23,
+    });
+
+    const twoLineRu = `30 980 Р 83 УР. 23
+940 / 350 36 177 27`;
+    assert.deepEqual(parseHudOcr(twoLineRu).values, {
+      requisition: 30980,
+      medals: 83,
+      level: 23,
+      superCredits: 940,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+    });
+
+    const standaloneRu = `16 373 Р
+Ур. 23`;
+    assert.deepEqual(parseHudOcr(standaloneRu).values, {
+      requisition: 16373,
+      level: 23,
+    });
+  });
 });

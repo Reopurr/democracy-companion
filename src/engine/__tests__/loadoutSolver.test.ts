@@ -347,7 +347,7 @@ describe('loadoutSolver', () => {
       'ru'
     );
 
-    assert.ok(resRu.synergyNotesRu.some((n) => n.includes('Бомба Орла 500 кг')));
+    assert.ok(resRu.synergyNotesRu.some((n) => n.includes('Орел: бомба [500 кг]')));
     assert.ok(!resRu.synergyNotesRu.some((n) => n.includes('Eagle 500kg')));
     assert.ok(resRu.synergyNotesRu.some((n) => n.includes('Термит')));
     assert.ok(!resRu.synergyNotesRu.some((n) => n.includes('G-123 Thermite')));
@@ -356,7 +356,7 @@ describe('loadoutSolver', () => {
 
     const clipRu = formatLoadoutForClipboard(resRu, 'ru');
     assert.ok(clipRu.includes('Истребление (15м)'));
-    assert.ok(clipRu.includes('Бомба Орла 500 кг'));
+    assert.ok(clipRu.includes('Орел: бомба [500 кг]'));
     assert.ok(!clipRu.includes('Eagle 500kg Bomb'));
 
     for (const wb of WARBONDS) {

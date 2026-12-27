@@ -15,7 +15,7 @@ function fixNumericToken(raw: string): number | null {
     .replace(/[OoОо]/g, '0')
     .replace(/[lI|]/g, '1')
     .replace(/[Ss]/g, '5')
-    .replace(/[,.\s\u00A0]/g, '')
+    .replace(/[,.\s\u00A0\u202F\u2009]/g, '')
     .trim();
 
   if (!/^\d+$/.test(normalized)) return null;
@@ -23,27 +23,44 @@ function fixNumericToken(raw: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-// Match numbers with optional comma/dot thousands separators or strict 1-3 + 3-digit spaced thousands
+// Match numbers with optional comma/dot/NBSP thousands separators or strict 1-3 + 3-digit horizontal-space thousands
 const DIGIT_CHAR = '[0-9OoОоlI|Ss]';
-const NUMBER_TOKEN = `(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}{1,3}(?:\\s+${DIGIT_CHAR}{3})(?!${DIGIT_CHAR})|${DIGIT_CHAR}+(?:[,\\.]${DIGIT_CHAR}+)?)`;
+const HSPACE = '[ \\t\\u00A0\\u202F]';
+const NUMBER_TOKEN = `(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0\\u202F]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}{1,3}(?:${HSPACE}+${DIGIT_CHAR}{3})(?!${DIGIT_CHAR})|${DIGIT_CHAR}+(?:[,\\.]${DIGIT_CHAR}+)?)`;
 
 // Pure token matcher used when scanning raw HUD text without labels (no ASCII spaces inside)
 const PURE_NUM_TOKEN_GLOBAL = new RegExp(
-  `(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}+(?:[,\\.]${DIGIT_CHAR}+)?)(?![A-Za-zА-Яа-яЁё0-9])`,
+  `(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0\\u202F]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}+(?:[,\\.]${DIGIT_CHAR}+)?)(?![A-Za-zА-Яа-яЁё0-9])`,
   'g'
 );
 
-const LEVEL_REGEX = /(?:level|lvl|уровень|ур\.?)\s*[:\-]?\s*([0-9OoОоlI|Ss]+)/i;
+// Pure token matcher allowing strict 1-3 + horizontal space + 3-digit thousands (for beforeAnchor / Requisition)
+const PURE_NUM_TOKEN_SPACED_GLOBAL = new RegExp(
+  `(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0\\u202F]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}{1,3}[ \\t]${DIGIT_CHAR}{3}(?!${DIGIT_CHAR})|${DIGIT_CHAR}+(?:[,\\.]${DIGIT_CHAR}+)?)(?![A-Za-zА-Яа-яЁё0-9])`,
+  'g'
+);
+
+const LEVEL_REGEX = /(?<![A-Za-zА-Яа-яЁё])(?:level|lvl|уровень|ур\.?)\s*[:\-]?\s*([0-9OoОоlI|Ss]+)/i;
 
 const LABEL_PATTERNS: Array<{ key: ResourceKey; regex: RegExp }> = [
   {
     key: 'level',
-    regex: new RegExp(`(?:level|lvl|уровень|ур\\.?)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`, 'i'),
+    regex: new RegExp(
+      `(?<![A-Za-zА-Яа-яЁё])(?:level|lvl|уровень|ур\\.?)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`,
+      'i'
+    ),
   },
   {
     key: 'requisition',
     regex: new RegExp(
-      `(?:requisition(?:\\s+slips)?|реквизици[яи]|req\\.?|\\bR\\b)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`,
+      `(?<![A-Za-zА-Яа-яЁё])(?:requisition(?:\\s+slips)?|реквизици[яи]|req\\.?|[RР](?![A-Za-zА-Яа-яЁё]))\\s*[:\\-]?\\s*${NUMBER_TOKEN}`,
+      'i'
+    ),
+  },
+  {
+    key: 'requisition',
+    regex: new RegExp(
+      `(?<![A-Za-zА-Яа-яЁё0-9])${NUMBER_TOKEN}[ \\t\\u00A0\\u202F]*[RР](?![A-Za-zА-Яа-яЁё0-9])`,
       'i'
     ),
   },
@@ -113,11 +130,17 @@ const OTHER_CAP_RATIO_REGEX =
 const MEDAL_ANCHOR_REGEX =
   /\/\s*([32][5Ss][0OoОо])(?![0-9OoОоlI|Ss,.][0-9OoОоlI|Ss])/;
 
-function extractPureNumbers(segment: string): number[] {
+function extractPureNumbers(
+  segment: string,
+  allowSpacedThousands = false
+): number[] {
   const result: number[] = [];
-  PURE_NUM_TOKEN_GLOBAL.lastIndex = 0;
+  const matcher = allowSpacedThousands
+    ? PURE_NUM_TOKEN_SPACED_GLOBAL
+    : PURE_NUM_TOKEN_GLOBAL;
+  matcher.lastIndex = 0;
   let m: RegExpExecArray | null;
-  while ((m = PURE_NUM_TOKEN_GLOBAL.exec(segment)) !== null) {
+  while ((m = matcher.exec(segment)) !== null) {
     const num = fixNumericToken(m[1]);
     if (num !== null) {
       result.push(num);
@@ -127,9 +150,9 @@ function extractPureNumbers(segment: string): number[] {
 }
 
 function stripNonMedalFractions(text: string): string {
-  // Remove fractions like "2,044 / 2,500" (same line or across newline) whose denominator is NOT 350 or 250.
+  // Remove fractions like "2,044 / 2,500" or "2 044 / 2 500" (same line or across newline) whose denominator is NOT 350 or 250.
   // Check trailing "/ 350" or "/ 250" in the callback (never in regex lookahead) so the denominator cannot backtrack.
-  const numPat = `${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}+`;
+  const numPat = `${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0\\u202F ]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}+`;
   const fractionRegex = new RegExp(
     `(?<![0-9OoОоlI|Ss])(${numPat})[ \\t\\r\\n]*/[ \\t]*(${numPat})(?![0-9OoОоlI|Ss])`,
     'g'
@@ -194,7 +217,10 @@ function parseRawHudByMedalAnchor(input: string): HudOcrParseResult | null {
     working = working.replace(levelMatch[0], ' ');
   }
 
-  // Step B: Remove non-medal fractions (e.g., XP "2,044 / 2,500")
+  // Detach any glued currency glyph (Latin R or Cyrillic Р) immediately following a digit
+  working = working.replace(/(?<=[0-9OoОоlI|Ss])[RР](?![A-Za-zА-Яа-яЁё0-9])/gi, ' ');
+
+  // Step B: Remove non-medal fractions (e.g., XP "2,044 / 2,500" or "2 044 / 2 500")
   working = stripNonMedalFractions(working);
 
   // Step C: Locate medal cap anchor "/ 350" or "/ 250"
@@ -213,10 +239,10 @@ function parseRawHudByMedalAnchor(input: string): HudOcrParseResult | null {
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
   const lastBeforeLine = beforeLines[beforeLines.length - 1] ?? '';
-  const anchorLineNums = extractPureNumbers(lastBeforeLine);
+  const anchorLineNums = extractPureNumbers(lastBeforeLine, true);
   const prevNonEmptyNumLines = beforeLines
     .slice(0, -1)
-    .map((l) => extractPureNumbers(l))
+    .map((l) => extractPureNumbers(l, true))
     .filter((nums) => nums.length > 0);
 
   let resolvedBefore = false;
@@ -236,7 +262,7 @@ function parseRawHudByMedalAnchor(input: string): HudOcrParseResult | null {
 
   // Step E (or D2 single-line merged fallback): Columnar scan before anchor
   if (!resolvedBefore) {
-    const beforeNums = extractPureNumbers(beforeAnchor);
+    const beforeNums = extractPureNumbers(beforeAnchor, true);
     if (beforeNums.length === 0) return null;
 
     // Single-line merged layout: "30,980 R 83 Level 23 / 940 / 350 36 177 27"
@@ -377,12 +403,24 @@ export function parseHudOcr(input: string): HudOcrParseResult {
   if (matched.size === 0) {
     const rawNumbers = input
       .split(/[\r\n\t]+/)
-      .flatMap(
-        (seg) =>
+      .flatMap((seg) => {
+        const trimmed = seg.trim();
+        if (
+          new RegExp(
+            `^${DIGIT_CHAR}{1,3}(?:[ \\u00A0\\u202F]${DIGIT_CHAR}{3})+$`
+          ).test(trimmed)
+        ) {
+          return [trimmed];
+        }
+        return (
           seg.match(
-            new RegExp(`\\b${DIGIT_CHAR}+(?:[,\\.\\u00A0]${DIGIT_CHAR}+)*\\b`, 'g')
+            new RegExp(
+              `\\b${DIGIT_CHAR}+(?:[,\\.\\u00A0\\u202F]${DIGIT_CHAR}+)*\\b`,
+              'g'
+            )
           ) ?? []
-      )
+        );
+      })
       .map((tok) => fixNumericToken(tok))
       .filter((n): n is number => n !== null);
 

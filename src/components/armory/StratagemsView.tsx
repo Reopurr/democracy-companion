@@ -17,6 +17,10 @@ import {
   WARBOND_STRATAGEMS,
 } from '@/data/stratagems';
 import { WARBONDS, WARBOND_ITEM_BY_ID } from '@/data/warbonds';
+import {
+  matchesStratagemQuery,
+  normalizeSearchText,
+} from '@/engine/armoryHelpers';
 import { useProfiles } from '@/store/ProfileContext';
 import type { Stratagem, StratagemDepartmentId } from '@/types';
 
@@ -55,11 +59,7 @@ export function StratagemsView() {
         const allInDept = BASE_STRATAGEMS_BY_DEPT[dept];
         const unlockedInDept = allInDept.filter((s) => isStratagemUnlocked(s.id)).length;
         const filtered = q
-          ? allInDept.filter(
-              (s) =>
-                s.nameEn.toLowerCase().includes(q) ||
-                s.nameRu.toLowerCase().includes(q)
-            )
+          ? allInDept.filter((s) => matchesStratagemQuery(s, q))
           : allInDept;
         return {
           dept,
@@ -92,16 +92,13 @@ export function StratagemsView() {
         if (!q) {
           return { ...group, items: group.allItems };
         }
+        const qNorm = normalizeSearchText(q);
         const wbMatches =
-          group.warbond.nameEn.toLowerCase().includes(q) ||
-          group.warbond.nameRu.toLowerCase().includes(q);
+          normalizeSearchText(group.warbond.nameEn).includes(qNorm) ||
+          normalizeSearchText(group.warbond.nameRu).includes(qNorm);
         const filtered = wbMatches
           ? group.allItems
-          : group.allItems.filter(
-              (s) =>
-                s.nameEn.toLowerCase().includes(q) ||
-                s.nameRu.toLowerCase().includes(q)
-            );
+          : group.allItems.filter((s) => matchesStratagemQuery(s, q));
         return { ...group, items: filtered };
       })
       .filter((group) => group.items.length > 0);
