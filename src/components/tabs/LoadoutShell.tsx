@@ -472,6 +472,9 @@ export function LoadoutShell() {
   };
 
   const overrideCount = Object.keys(overrides).length;
+  const hasEquipmentOverride = EQUIPMENT_SLOTS.some(({ key }) =>
+    Boolean(overrides[key])
+  );
 
   return (
     <section className="max-w-[1600px] mx-auto px-3 sm:px-4 py-4">
@@ -729,9 +732,9 @@ export function LoadoutShell() {
           {/* Synergies & Warnings */}
           {(result.synergyNotesRu.length > 0 || result.warningsRu.length > 0) && (
             <div className="space-y-1.5">
-              {result.synergyNotesRu.map((note, idx) => (
+              {result.synergyNotesRu.map((note) => (
                 <div
-                  key={`syn-${idx}`}
+                  key={note}
                   className="border-l-2 border-[#22C55E] bg-[#0F1913] px-3 py-1.5 text-[12px] text-[#BBF7D0] flex items-start gap-2"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#22C55E] shrink-0 mt-0.5" />
@@ -847,8 +850,16 @@ export function LoadoutShell() {
 
           {/* 4 Stratagem slots */}
           <div className="space-y-2">
-            <div className="text-[12px] font-medium text-[#CBD5E1]">
-              Стратагемы (4 слота)
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium text-[#CBD5E1]">
+              <span>Стратагемы (4 слота)</span>
+              {hasEquipmentOverride && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[#7DD3FC]">
+                  <Sparkles className="w-3 h-3 shrink-0" />
+                  {languageMode === 'en'
+                    ? 'recalculated for gear overrides'
+                    : 'пересчитано под выбранную экипировку'}
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
               {STRATAGEM_SLOTS.map((key, idx) => {

@@ -969,4 +969,455 @@ describe('loadoutSolver', () => {
       'Expected hard-constraint warning when GR-8 and EAT-17 are manually combined'
     );
   });
+
+  it('uniformly tags all 3rd-slot weapons as support_weapon and enforces <= 1 across all 432 combinations', () => {
+    const expectedExpendables = [
+      'eat-17-expendable-anti-tank',
+      'mls-4x-commando',
+      'eat-700-expendable-napalm',
+      'eat-411-leveller',
+      'mgx-42-bullet-storm',
+    ];
+    for (const id of expectedExpendables) {
+      const strat = STRATAGEM_BY_ID[id];
+      assert.ok(strat, `Missing stratagem ${id}`);
+      assert.ok(
+        strat.tags.includes('support_weapon'),
+        `Expected ${id} to carry support_weapon tag`
+      );
+      assert.ok(
+        strat.tags.includes('expendable'),
+        `Expected ${id} to keep expendable tag`
+      );
+    }
+
+    const everySupportStrat = STRATAGEMS.filter(
+      (s) => s.tags.includes('support_weapon') || s.tags.includes('expendable')
+    );
+    assert.ok(everySupportStrat.length >= 30);
+    for (const s of everySupportStrat) {
+      assert.ok(
+        s.tags.includes('support_weapon'),
+        `Stratagem ${s.id} is expendable/support without uniform support_weapon tag`
+      );
+    }
+
+    const sandbox = createSandboxPreset();
+    const stratSlotKeys: LoadoutSlotKey[] = [
+      'stratagem1',
+      'stratagem2',
+      'stratagem3',
+      'stratagem4',
+    ];
+    const isSup = (id: string) =>
+      Boolean(STRATAGEM_BY_ID[id]?.tags.includes('support_weapon'));
+
+    let comboCount = 0;
+    for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+      for (const missionType of ['standard', 'blitz', 'eradicate', 'defense'] as const) {
+        for (const difficulty of ['d1_d4', 'd5_d7', 'd8_d10'] as const) {
+          for (const playstyle of [
+            'solo_carry',
+            'max_dps',
+            'speedrun_stealth',
+            'tank_survival',
+          ] as const) {
+            for (const partyGap of ['balanced', 'anti_tank', 'horde_clear'] as const) {
+              comboCount += 1;
+              const res = solveLoadout(
+                {
+                  faction,
+                  missionType,
+                  difficulty,
+                  playstyle,
+                  partyGap,
+                  takenBoosters: [],
+                },
+                sandbox
+              );
+              const strats = getSelectedStratagems(res);
+              const label = `${faction}/${missionType}/${difficulty}/${playstyle}/${partyGap}`;
+              assert.equal(strats.length, 4, `Expected 4 stratagems on ${label}`);
+
+              const supportStrats = strats.filter((s) => isSup(s.id));
+              assert.ok(
+                supportStrats.length <= 1,
+                `Expected <= 1 support weapon on ${label}, got ${supportStrats.map((s) => s.id).join(', ')}`
+              );
+
+              const ids = new Set(strats.map((s) => s.id));
+              assert.ok(
+                !(ids.has('gr-8-recoilless-rifle') && ids.has('las-99-quasar-cannon')),
+                `GR-8 + Quasar illegal combo on ${label}`
+              );
+              assert.ok(
+                !(ids.has('gr-8-recoilless-rifle') && ids.has('eat-17-expendable-anti-tank')),
+                `GR-8 + EAT-17 illegal combo on ${label}`
+              );
+
+              if (supportStrats.length === 1) {
+                const supId = supportStrats[0].id;
+                for (const key of stratSlotKeys) {
+                  const slot = res.slots[key]!;
+                  if (slot.id === supId) {
+                    assert.ok(
+                      slot.alternatives.length > 0 &&
+                        slot.alternatives.every((a) => isSup(a.id)),
+                      `Expected 1-for-1 support alternatives in ${key} (${supId}) on ${label}, got ${slot.alternatives.map((a) => a.id).join(', ')}`
+                    );
+                  } else {
+                    const illegalAlts = slot.alternatives.filter((a) => isSup(a.id));
+                    assert.equal(
+                      illegalAlts.length,
+                      0,
+                      `Non-support slot ${key} (${slot.id}) offered support weapons on ${label}: ${illegalAlts.map((a) => a.id).join(', ')}`
+                    );
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    assert.equal(comboCount, 432);
+
+    // Explicit forced GR-8 and Quasar overrides must never pick a second support weapon
+    for (const forced of ['gr-8-recoilless-rifle', 'las-99-quasar-cannon'] as const) {
+      for (const partyGap of ['balanced', 'anti_tank'] as const) {
+        const res = solveLoadout(
+          {
+            faction: 'automatons',
+            missionType: 'standard',
+            difficulty: 'd8_d10',
+            playstyle: 'solo_carry',
+            partyGap,
+            takenBoosters: [],
+            overrides: { stratagem1: forced },
+          },
+          sandbox
+        );
+        const strats = getSelectedStratagems(res);
+        assert.equal(strats.filter((s) => isSup(s.id)).length, 1);
+        assert.ok(
+          res.slots.stratagem1!.alternatives.every((a) => isSup(a.id)),
+          `Expected 1-for-1 support alternatives for forced ${forced}`
+        );
+        for (const key of ['stratagem2', 'stratagem3', 'stratagem4'] as const) {
+          assert.ok(
+            !res.slots[key]!.alternatives.some((a) => isSup(a.id)),
+            `Did not expect support weapon alternative in ${key} when ${forced} is forced`
+          );
+        }
+      }
+    }
+  });
+
+  it('reactively recalculates stratagem scores, picks, and live synergy notes when overriding equipment', () => {
+    const sandbox = createSandboxPreset();
+    const baseAuto: LoadoutRequest = {
+      faction: 'automatons',
+      missionType: 'standard',
+      difficulty: 'd8_d10',
+      playstyle: 'solo_carry',
+      partyGap: 'balanced',
+      takenBoosters: [],
+    };
+    const scoreOf = (req: LoadoutRequest, stratId: string) =>
+      solveLoadout(
+        {
+          ...req,
+          overrides: { ...req.overrides, stratagem1: stratId },
+        },
+        sandbox
+      ).slots.stratagem1?.score ?? 0;
+
+    // 1. Armor swap CM-09 -> FS-23 (Heavy + Fortified)
+    const cmReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: { armor: 'cm-09-bonesnapper' },
+    };
+    const fsReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: { armor: 'fs-23-battle-master' },
+    };
+    assert.ok(
+      scoreOf(fsReq, 'sh-32-shield-generator-pack') <
+        scoreOf(cmReq, 'sh-32-shield-generator-pack') - 2.5,
+      'Expected Heavy+Fortified FS-23 to sharply lower SH-32 Shield Generator Pack vs CM-09'
+    );
+    for (const id of [
+      'ac-8-autocannon',
+      'mg-206-heavy-machine-gun',
+      'mg-43-machine-gun',
+      'apw-1-anti-materiel-rifle',
+    ]) {
+      assert.ok(
+        scoreOf(fsReq, id) > scoreOf(cmReq, id) + 1.0,
+        `Expected Fortified recoil bonus on ${id} for FS-23 vs CM-09`
+      );
+    }
+    for (const packId of ['lift-850-jump-pack', 'lift-182-warp-pack', 'b-1-supply-pack']) {
+      assert.ok(
+        scoreOf(fsReq, packId) > scoreOf(cmReq, packId) + 0.5,
+        `Expected heavy armor pack bonus on ${packId} for FS-23 vs CM-09`
+      );
+    }
+
+    const cmRes = solveLoadout(cmReq, sandbox, 'en-ru');
+    const fsResEnRu = solveLoadout(fsReq, sandbox, 'en-ru');
+    const fsResEn = solveLoadout(fsReq, sandbox, 'en');
+    const fsResRu = solveLoadout(fsReq, sandbox, 'ru');
+
+    assert.ok(!cmRes.synergyNotesRu.some((n) => n.includes('Fortified')));
+    assert.ok(
+      fsResEnRu.synergyNotesRu.some(
+        (n) => n.includes('Fortified') && n.includes('AC-8 Autocannon')
+      ),
+      `Expected live Fortified + AC-8 synergy note on FS-23 (en-ru), got: ${fsResEnRu.synergyNotesRu.join(' | ')}`
+    );
+    assert.ok(
+      fsResEn.synergyNotesRu.some(
+        (n) => n.includes('Fortified') && n.includes('recoil')
+      ),
+      'Expected EN live synergy note in en mode'
+    );
+    assert.ok(
+      fsResRu.synergyNotesRu.some(
+        (n) => n.includes('Укреплённый') && n.includes('Автопушка') && !n.includes('Fortified')
+      ),
+      'Expected RU live synergy note without English passive leak in ru mode'
+    );
+
+    // Dual-component guard: removing AC-8 removes the Fortified + AC-8 synergy note
+    const fsNoRecoil = solveLoadout(
+      {
+        ...baseAuto,
+        overrides: {
+          armor: 'fs-23-battle-master',
+          stratagem1: 'gr-8-recoilless-rifle',
+        },
+      },
+      sandbox,
+      'en-ru'
+    );
+    assert.ok(
+      !fsNoRecoil.synergyNotesRu.some((n) => n.includes('Fortified')),
+      'Did not expect Fortified recoil synergy note when no high-recoil weapon is in build'
+    );
+
+    // 2. Light armor vs Automatons boosts SH-32
+    const lightReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: { armor: 'sc-30-trailblazer-scout' },
+    };
+    assert.ok(
+      scoreOf(lightReq, 'sh-32-shield-generator-pack') >
+        scoreOf(cmReq, 'sh-32-shield-generator-pack') + 1.5
+    );
+    assert.ok(
+      scoreOf(lightReq, 'sh-32-shield-generator-pack') >
+        scoreOf(fsReq, 'sh-32-shield-generator-pack') + 4.0
+    );
+
+    // 3. Peak Physique & elemental resistance armors
+    const peakReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: { armor: 'ph-9-predator' },
+    };
+    for (const id of [
+      'mg-206-heavy-machine-gun',
+      'ac-8-autocannon',
+      'gr-8-recoilless-rifle',
+      'flam-40-flamethrower',
+    ]) {
+      assert.ok(
+        scoreOf(peakReq, id) > scoreOf(cmReq, id) + 1.2,
+        `Expected Peak Physique bonus on ${id}`
+      );
+    }
+
+    const termReq: LoadoutRequest = {
+      ...baseAuto,
+      faction: 'terminids',
+      overrides: { armor: 'cm-09-bonesnapper' },
+    };
+    const fireArmorReq: LoadoutRequest = {
+      ...termReq,
+      overrides: { armor: 'i-09-heatseeker' },
+    };
+    const gasArmorReq: LoadoutRequest = {
+      ...termReq,
+      overrides: { armor: 'af-50-noxious-ranger' },
+    };
+    const arcArmorReq: LoadoutRequest = {
+      ...termReq,
+      overrides: { armor: 'ex-03-prototype-3' },
+    };
+    assert.ok(
+      scoreOf(fireArmorReq, 'flam-40-flamethrower') >
+        scoreOf(termReq, 'flam-40-flamethrower') + 1.5
+    );
+    assert.ok(
+      scoreOf(gasArmorReq, 'tx-41-sterilizer') >
+        scoreOf(termReq, 'tx-41-sterilizer') + 1.5
+    );
+    assert.ok(
+      scoreOf(arcArmorReq, 'arc-3-arc-thrower') >
+        scoreOf(termReq, 'arc-3-arc-thrower') + 1.5
+    );
+    assert.ok(
+      scoreOf(arcArmorReq, 'a-arc-3-tesla-tower') >
+        scoreOf(termReq, 'a-arc-3-tesla-tower') + 1.5
+    );
+
+    // 4. Primary swap R-63CS -> SMG-37 Defender (one-handed + light-pen) on Automatons
+    const r63Req: LoadoutRequest = {
+      ...baseAuto,
+      overrides: {
+        primary: 'r-63cs-diligence-counter-sniper',
+        armor: 'b-01-tactical',
+      },
+    };
+    const defenderReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: {
+        primary: 'smg-37-defender',
+        armor: 'b-01-tactical',
+      },
+    };
+    assert.ok(
+      scoreOf(defenderReq, 'sh-20-ballistic-shield-backpack') >
+        scoreOf(r63Req, 'sh-20-ballistic-shield-backpack') + 2.5,
+      'Expected one-handed SMG-37 Defender to boost SH-20 Ballistic Shield vs Automatons'
+    );
+    for (const id of [
+      'ac-8-autocannon',
+      'apw-1-anti-materiel-rifle',
+      'las-98-laser-cannon',
+      'rs-422-railgun',
+    ]) {
+      assert.ok(
+        scoreOf(defenderReq, id) > scoreOf(r63Req, id) + 1.0,
+        `Expected light-pen Defender to boost versatile pen support ${id}`
+      );
+    }
+    const defRes = solveLoadout(defenderReq, sandbox, 'en-ru');
+    assert.ok(
+      defRes.synergyNotesRu.some((n) => n.includes('SMG-37 Defender')),
+      'Expected live synergy note referencing SMG-37 Defender'
+    );
+
+    // 5. Primary swap R-63CS -> R-36 Eruptor (spawner + explosive) changes stratagem picks
+    const eruptorReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: {
+        primary: 'r-36-eruptor',
+        armor: 'b-01-tactical',
+      },
+    };
+    assert.ok(
+      scoreOf(eruptorReq, 'gl-21-grenade-launcher') <
+        scoreOf(r63Req, 'gl-21-grenade-launcher') - 0.8
+    );
+    assert.ok(
+      scoreOf(eruptorReq, 'ac-8-autocannon') < scoreOf(r63Req, 'ac-8-autocannon') - 0.8
+    );
+    assert.ok(
+      scoreOf(eruptorReq, 'las-99-quasar-cannon') >
+        scoreOf(r63Req, 'las-99-quasar-cannon') + 0.5
+    );
+    assert.ok(
+      scoreOf(eruptorReq, 'gr-8-recoilless-rifle') >
+        scoreOf(r63Req, 'gr-8-recoilless-rifle') + 0.5
+    );
+    assert.ok(
+      scoreOf(eruptorReq, 'm-105-stalwart') > scoreOf(r63Req, 'm-105-stalwart') + 1.2
+    );
+    const r63Ids = getSelectedStratagems(solveLoadout(r63Req, sandbox)).map((s) => s.id);
+    const eruptorIds = getSelectedStratagems(solveLoadout(eruptorReq, sandbox)).map(
+      (s) => s.id
+    );
+    assert.notDeepEqual(
+      eruptorIds,
+      r63Ids,
+      'Expected switching R-63CS -> R-36 Eruptor to change selected stratagems'
+    );
+    assert.ok(
+      eruptorIds.includes('las-99-quasar-cannon') ||
+        eruptorIds.includes('gr-8-recoilless-rifle'),
+      `Expected pure AT launcher with Eruptor, got ${eruptorIds.join(', ')}`
+    );
+
+    // 6. Ammo-hungry primaries boost B-1 Supply Pack
+    for (const primary of ['plas-1-scorcher', 'sg-225ie-breaker-incendiary']) {
+      const hungryReq: LoadoutRequest = {
+        ...baseAuto,
+        overrides: { primary, armor: 'b-01-tactical' },
+      };
+      assert.ok(
+        scoreOf(hungryReq, 'b-1-supply-pack') >
+          scoreOf(r63Req, 'b-1-supply-pack') + 1.2,
+        `Expected ${primary} to boost B-1 Supply Pack`
+      );
+    }
+
+    // 7. Secondary & Grenade overrides
+    const noPocketAtReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: { secondary: 'p-4-senator', grenade: 'g-12-high-explosive' },
+    };
+    const thermiteReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: { secondary: 'p-4-senator', grenade: 'g-123-thermite' },
+    };
+    const ultimatumReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: { secondary: 'gp-20-ultimatum', grenade: 'g-12-high-explosive' },
+    };
+    for (const flexId of [
+      'mg-43-machine-gun',
+      'ac-8-autocannon',
+      'gl-21-grenade-launcher',
+      'flam-40-flamethrower',
+    ]) {
+      const baseGap = scoreOf(noPocketAtReq, flexId) - scoreOf(noPocketAtReq, 'gr-8-recoilless-rifle');
+      const thermiteGap = scoreOf(thermiteReq, flexId) - scoreOf(thermiteReq, 'gr-8-recoilless-rifle');
+      const ultimatumGap = scoreOf(ultimatumReq, flexId) - scoreOf(ultimatumReq, 'gr-8-recoilless-rifle');
+      assert.ok(
+        thermiteGap > baseGap + 1.2,
+        `Expected G-123 Thermite to lift ${flexId} vs GR-8 (${baseGap} -> ${thermiteGap})`
+      );
+      assert.ok(
+        ultimatumGap > baseGap + 1.2,
+        `Expected GP-20 Ultimatum to lift ${flexId} vs GR-8 (${baseGap} -> ${ultimatumGap})`
+      );
+    }
+
+    const gp31Req: LoadoutRequest = {
+      ...baseAuto,
+      overrides: { secondary: 'gp-31-grenade-pistol', grenade: 'g-12-high-explosive' },
+    };
+    assert.ok(
+      scoreOf(gp31Req, 'eagle-airstrike') <
+        scoreOf(noPocketAtReq, 'eagle-airstrike') - 0.9,
+      'Expected GP-31 Grenade Pistol to lower Eagle Airstrike score'
+    );
+
+    const stunReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: { secondary: 'p-4-senator', grenade: 'g-23-stun' },
+    };
+    for (const precisionId of [
+      'apw-1-anti-materiel-rifle',
+      'rs-422-railgun',
+      'orbital-precision-strike',
+      'eagle-500kg-bomb',
+    ]) {
+      assert.ok(
+        scoreOf(stunReq, precisionId) > scoreOf(noPocketAtReq, precisionId) + 1.2,
+        `Expected G-23 Stun to boost precision stratagem ${precisionId}`
+      );
+    }
+  });
 });
