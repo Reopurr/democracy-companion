@@ -9,39 +9,47 @@ import type {
 } from '@/types';
 
 const DIGIT_TOKEN = '[0-9OoОоQlI|!SsBb]';
+const MAX_PLAYER_LEVEL = 999;
 
 const LEVEL_LINE_REGEX = new RegExp(
-  `^\\s*(?:l[e3]?v[e3l1i|]*|lvl|ур\\.?|уровень)\\s*[:\\-]?\\s*(${DIGIT_TOKEN}{1,3})\\b(?:\\s+(.+))?`,
+  `^\\s*(?:(?:l[e3]?v[e3l1i|]*|lvl|ур)\\.|(?:l[e3]?v[e3l1i|]*|lvl|ур|уровень)(?=\\s|[:\\-]|[0-9]))\\s*[:\\-]?\\s*(${DIGIT_TOKEN}{1,3})(?=$|[^a-zа-яё0-9])(?:\\s+(.+))?`,
   'i'
 );
 
 const TIME_LIMIT_REGEX = new RegExp(
-  `(${DIGIT_TOKEN}{1,2})\\s*(?:minutes?|mins?|минут[ы]?)\\b`,
+  `(?:^|[^a-zа-яё0-9])(${DIGIT_TOKEN}{1,2})\\s*(?:minutes?|mins?|минут[аы]?)(?=$|[^a-zа-яё0-9])`,
   'i'
 );
 
 const ELAPSED_MS_REGEX = new RegExp(
-  `(?:^|[^a-zа-я0-9])(${DIGIT_TOKEN}{1,2})\\s*(?:m|min|мин)\\s*[:.,]?\\s*(${DIGIT_TOKEN}{1,2})\\s*(?:s|sec|сек)?(?=$|[^a-zа-я0-9])`,
+  `(?:^|[^a-zа-яё0-9])(${DIGIT_TOKEN}{1,2})\\s*(?:m|м|min|мин\\.?)\\s*[:.,]?\\s*(${DIGIT_TOKEN}{1,2})\\s*(?:s|с|sec|сек\\.?)?(?=$|[^a-zа-яё0-9])`,
   'i'
 );
 
 const ELAPSED_COLON_REGEX = new RegExp(
-  `(?:^|[^0-9])(${DIGIT_TOKEN}{1,2})\\s*:\\s*(${DIGIT_TOKEN}{2})\\b`
+  `(?:^|[^a-zа-яё0-9])(${DIGIT_TOKEN}{1,2})\\s*:\\s*(${DIGIT_TOKEN}{2})(?=$|[^a-zа-яё0-9])`
 );
 
 const ELAPSED_S_ONLY_REGEX = new RegExp(
-  `(?:^|\\s)(${DIGIT_TOKEN}{1,2})\\s*(?:s|sec|сек)(?:\\b|$)`,
+  `^\\s*(${DIGIT_TOKEN}{1,2})\\s*(?:s|с|sec|сек\\.?)\\s*$`,
   'i'
 );
 
 const ELAPSED_M_ONLY_REGEX = new RegExp(
-  `(?:^|\\s)(${DIGIT_TOKEN}{1,2})\\s*m(?:\\b|$)`,
+  `^\\s*(${DIGIT_TOKEN}{1,2})\\s*(?:m|м|min|мин\\.?)\\s*$`,
   'i'
 );
 
-const LAPSED_LABEL_REGEX = /(?:e?lapsed\s*time|time\s*on\s*surface|на\s*поверхности)/i;
+const LAPSED_LABEL_REGEX =
+  /(?:e?lapsed\s*time|time\s*on\s*surface|на\s*поверхности|время\s*на\s*поверхности|прошло\s*времени)/i;
 
 const DELIMITER_LINE_REGEX = /^[-=_*#]{3,}$/;
+
+const FACTION_HEADER_LINE_REGEX =
+  /^(?:term[i1l]n[i1l]?d?s?|aut[o0]mat(?:[o0]n?s?)?|[i1l]{2,3}um[i1l]n(?:at[e3]?s?)?|терминид[ыаое]?|автоматон[ыаое]?|просветл[еёа-я]{0,9})$/i;
+
+const DESCRIPTION_START_REGEX =
+  /^(?:locate\s+and\s+destroy|destroy\s+(?:the|all|terminid|automaton|illuminate)|sabotage\s+the|abotage\s+the|evacuate\s+|eliminate\s+|activate\s+|protect\s+|defend\s+|найдите\s+и\s+уничтожьте|уничтожьте\s+|защитите\s+|эвакуируйте\s+)/i;
 
 const FACTION_PATTERNS: Array<{ faction: FactionId; regex: RegExp }> = [
   {
@@ -74,7 +82,7 @@ const FACTION_HINT_PATTERNS: Array<{ faction: FactionId; regex: RegExp }> = [
 ];
 
 const MODIFIER_HEADER_REGEX =
-  /(?:megafact(?:ory)?|mega\s*factory|colony|mega\s*city|city\s*missio|urban\s*missio).*(?:missi[o0]?n?|операц)/i;
+  /^(?:(?:megafact(?:ory)?|mega\s*factory|colony|mega\s*city|city|urban|колони[яи]?|мегафабрик[аи]?|мегаполис[ае]?)\s+(?:missi[o0]?n?|мисси[яи]|операц[ия]*)|(?:missi[o0]?n?|мисси[яи]|операц[ия]*)\s+(?:в\s+)?(?:колони[ия]|мегафабрик[еа]|мегаполис[еа]))$/i;
 
 const VALID_TIME_LIMITS: Array<12 | 15 | 20 | 40> = [12, 15, 20, 40];
 
@@ -100,15 +108,22 @@ export function classifyPlayerRole(level: number): SquadRoleLevel {
   return 'rookie';
 }
 
+function parseLevelLine(
+  line: string
+): { level: number; inlineName: string } | null {
+  const match = line.match(LEVEL_LINE_REGEX);
+  if (!match) return null;
+  const level = fixOcrDigits(match[1]);
+  if (level === null || level < 1 || level > MAX_PLAYER_LEVEL) return null;
+  return { level, inlineName: match[2]?.trim() ?? '' };
+}
+
+function stripEdgePunctuation(line: string): string {
+  return line.trim().replace(/^[^a-zа-яё0-9]+|[^a-zа-яё0-9]+$/gi, '');
+}
+
 function isElapsedLine(line: string): boolean {
-  if (TIME_LIMIT_REGEX.test(line)) return false;
-  if (LEVEL_LINE_REGEX.test(line)) return false;
-  return (
-    ELAPSED_MS_REGEX.test(line) ||
-    ELAPSED_COLON_REGEX.test(line) ||
-    ELAPSED_S_ONLY_REGEX.test(line) ||
-    ELAPSED_M_ONLY_REGEX.test(line)
-  );
+  return parseElapsedSeconds(line) !== null;
 }
 
 function parseElapsedSeconds(line: string): number | null {
@@ -117,7 +132,7 @@ function parseElapsedSeconds(line: string): number | null {
   }
 
   const ms = line.match(ELAPSED_MS_REGEX);
-  if (ms) {
+  if (ms && /\d/.test(ms[1] + ms[2])) {
     const mins = fixOcrDigits(ms[1]);
     const secs = fixOcrDigits(ms[2]);
     if (mins !== null && secs !== null && mins <= 60 && secs < 60) {
@@ -126,7 +141,7 @@ function parseElapsedSeconds(line: string): number | null {
   }
 
   const colon = line.match(ELAPSED_COLON_REGEX);
-  if (colon) {
+  if (colon && /\d/.test(colon[1] + colon[2])) {
     const mins = fixOcrDigits(colon[1]);
     const secs = fixOcrDigits(colon[2]);
     if (mins !== null && secs !== null && mins <= 60 && secs < 60) {
@@ -135,7 +150,7 @@ function parseElapsedSeconds(line: string): number | null {
   }
 
   const sOnly = line.match(ELAPSED_S_ONLY_REGEX);
-  if (sOnly) {
+  if (sOnly && /\d/.test(sOnly[1])) {
     const secs = fixOcrDigits(sOnly[1]);
     if (secs !== null && secs <= 59) {
       return secs;
@@ -143,7 +158,7 @@ function parseElapsedSeconds(line: string): number | null {
   }
 
   const mOnly = line.match(ELAPSED_M_ONLY_REGEX);
-  if (mOnly) {
+  if (mOnly && /\d/.test(mOnly[1])) {
     const mins = fixOcrDigits(mOnly[1]);
     if (mins !== null && mins <= 60) {
       return mins * 60;
@@ -154,14 +169,118 @@ function parseElapsedSeconds(line: string): number | null {
 }
 
 function isExplicitFactionHeader(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.length > 36) return false;
-  return FACTION_PATTERNS.some((p) => p.regex.test(trimmed));
+  const cleaned = stripEdgePunctuation(line);
+  if (!cleaned || cleaned.length > 36) return false;
+  return FACTION_HEADER_LINE_REGEX.test(cleaned);
 }
 
 function isModifierHeader(line: string): boolean {
+  const cleaned = stripEdgePunctuation(line);
+  if (!cleaned) return false;
+  return MODIFIER_HEADER_REGEX.test(cleaned);
+}
+
+function isMissionDescriptionLine(line: string): boolean {
   const trimmed = line.trim();
-  return MODIFIER_HEADER_REGEX.test(trimmed);
+  if (!trimmed) return false;
+  const words = trimmed.split(/\s+/);
+  if (words.length >= 3 && /[.!?]$/.test(trimmed)) return true;
+  if (words.length >= 5) return true;
+  return DESCRIPTION_START_REGEX.test(trimmed);
+}
+
+function tokenizeTitle(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-zа-яё0-9]+/i)
+    .filter((t) => t.length > 0);
+}
+
+function tokensMatchFuzzy(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  const maxDist = Math.max(a.length, b.length) >= 7 ? 2 : 1;
+  if (Math.abs(a.length - b.length) > maxDist) return false;
+  return levenshtein(a, b) <= maxDist;
+}
+
+function matchMissionTitleLine(line: string): MissionDefinition | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 60) return null;
+  if (isMissionDescriptionLine(trimmed)) return null;
+  if (isExplicitFactionHeader(trimmed)) return null;
+  if (isModifierHeader(trimmed)) return null;
+  if (LEVEL_LINE_REGEX.test(trimmed)) return null;
+  if (parseTimeLimit(trimmed) !== null) return null;
+  if (isElapsedLine(trimmed)) return null;
+  if (LAPSED_LABEL_REGEX.test(trimmed)) return null;
+
+  const lineTokens = tokenizeTitle(trimmed);
+  if (lineTokens.length < 2 || lineTokens.length > 7) return null;
+
+  let bestMission: MissionDefinition | null = null;
+  let bestScore = 0;
+
+  for (const mission of MISSIONS) {
+    const singleWordKeywords = mission.keywords
+      .map((kw) => kw.toLowerCase().trim())
+      .filter((kw) => !kw.includes(' ') && kw.length >= 5);
+
+    for (const candidateName of [mission.nameEn, mission.nameRu]) {
+      const titleTokens = tokenizeTitle(candidateName);
+      if (titleTokens.length < 2) continue;
+
+      let matched = 0;
+      let hasLongMatch = false;
+      const usedLineIndices = new Set<number>();
+
+      for (const titleTok of titleTokens) {
+        const idx = lineTokens.findIndex(
+          (lt, li) => !usedLineIndices.has(li) && tokensMatchFuzzy(lt, titleTok)
+        );
+        if (idx !== -1) {
+          matched += 1;
+          usedLineIndices.add(idx);
+          if (Math.max(titleTok.length, lineTokens[idx].length) >= 5) {
+            hasLongMatch = true;
+          }
+        }
+      }
+
+      if (matched < titleTokens.length) {
+        for (let li = 0; li < lineTokens.length; li++) {
+          if (usedLineIndices.has(li)) continue;
+          const lt = lineTokens[li];
+          if (lt.length < 5) continue;
+          if (singleWordKeywords.some((kw) => tokensMatchFuzzy(lt, kw))) {
+            matched += 1;
+            usedLineIndices.add(li);
+            hasLongMatch = true;
+          }
+        }
+      }
+
+      const qualified =
+        titleTokens.length === 2
+          ? matched >= 2 && lineTokens.length <= 4
+          : matched >= Math.ceil(titleTokens.length * 0.66) &&
+            matched / lineTokens.length >= 0.6 &&
+            hasLongMatch;
+
+      if (qualified) {
+        const coverage = matched / titleTokens.length;
+        const precision = matched / lineTokens.length;
+        const score = matched * 10 + coverage * 5 + precision * 5;
+        if (score > bestScore) {
+          bestScore = score;
+          bestMission = mission;
+        }
+      }
+    }
+  }
+
+  return bestMission;
 }
 
 function parseTimeLimit(line: string): 12 | 15 | 20 | 40 | null {
@@ -311,105 +430,129 @@ export function splitIntoLobbyBlocks(rawText: string): string[] {
   const normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
   if (!normalized) return [];
 
-  // Pre-split on explicit separator lines or 2+ blank lines
-  const coarseChunks = normalized
-    .split(/\n\s*[-=_*#]{3,}\s*\n|\n{3,}/)
-    .map((chunk) => chunk.trim())
-    .filter(Boolean);
-
   const blocks: string[] = [];
+  const rawLines = normalized.split('\n');
 
-  for (const chunk of coarseChunks) {
-    const rawLines = chunk.split('\n');
-    let currentLines: string[] = [];
-    let hasPlayers = false;
-    let hasElapsed = false;
-    let hasTimeLimit = false;
-    let prevLineWasLevel = false;
-    let prevLineWasBlank = false;
+  let currentLines: string[] = [];
+  let hasFactionHeader = false;
+  let hasModifier = false;
+  let hasMissionTitle = false;
+  let hasTimeLimit = false;
+  let hasElapsedLabel = false;
+  let hasElapsed = false;
+  let hasPlayers = false;
+  let expectingNickname = false;
 
-    const flush = () => {
-      const cleaned = currentLines.join('\n').trim();
-      if (cleaned) {
-        blocks.push(cleaned);
-      }
-      currentLines = [];
-      hasPlayers = false;
-      hasElapsed = false;
-      hasTimeLimit = false;
-      prevLineWasLevel = false;
-      prevLineWasBlank = false;
-    };
+  const flush = () => {
+    const cleaned = currentLines.join('\n').trim();
+    if (cleaned) {
+      blocks.push(cleaned);
+    }
+    currentLines = [];
+    hasFactionHeader = false;
+    hasModifier = false;
+    hasMissionTitle = false;
+    hasTimeLimit = false;
+    hasElapsedLabel = false;
+    hasElapsed = false;
+    hasPlayers = false;
+    expectingNickname = false;
+  };
 
-    for (const rawLine of rawLines) {
-      const line = rawLine.trim();
-      if (!line) {
-        prevLineWasBlank = true;
-        prevLineWasLevel = false;
-        continue;
-      }
-      if (DELIMITER_LINE_REGEX.test(line)) {
-        flush();
-        continue;
-      }
-
-      const isLevel = LEVEL_LINE_REGEX.test(line);
-      const isTimeLimit = parseTimeLimit(line) !== null;
-      const isTimer = isElapsedLine(line);
-      const isLapsed = LAPSED_LABEL_REGEX.test(line);
-
-      // Guard: line right after "Level X" that isn't a level/timer/time-limit is a nickname.
-      if (prevLineWasLevel && !isLevel && !isTimer && !isTimeLimit && !isLapsed) {
-        currentLines.push(line);
-        prevLineWasLevel = false;
-        prevLineWasBlank = false;
-        continue;
-      }
-
-      const hasEnoughContext =
-        hasPlayers || hasElapsed || (hasTimeLimit && currentLines.length >= 3);
-
-      const isNewHeader =
-        isExplicitFactionHeader(line) ||
-        isModifierHeader(line) ||
-        (prevLineWasBlank && hasElapsed && !isLevel && !isTimer && !isLapsed);
-
-      if (hasEnoughContext && isNewHeader) {
-        flush();
-      }
-
-      currentLines.push(line);
-      if (isLevel) {
-        hasPlayers = true;
-        // Only expect nickname on next line when current line has no inline nickname
-        const levelMatch = line.match(LEVEL_LINE_REGEX);
-        prevLineWasLevel = !levelMatch?.[2]?.trim();
-      } else {
-        prevLineWasLevel = false;
-      }
-      if (isTimeLimit) hasTimeLimit = true;
-      if (isTimer) hasElapsed = true;
-      prevLineWasBlank = false;
+  for (const rawLine of rawLines) {
+    const line = rawLine.trim();
+    if (!line) {
+      // Blank lines in PowerToys OCR are layout spacing, not card boundaries
+      continue;
+    }
+    if (DELIMITER_LINE_REGEX.test(line)) {
+      flush();
+      continue;
     }
 
-    flush();
+    if (expectingNickname) {
+      expectingNickname = false;
+      if (isLikelyNickname(line)) {
+        currentLines.push(line);
+        continue;
+      }
+    }
+
+    const levelInfo = parseLevelLine(line);
+    const isTimeLimit = parseTimeLimit(line) !== null;
+    const isTimer = isElapsedLine(line);
+    const isLapsed = LAPSED_LABEL_REGEX.test(line);
+    const isFactionHeader = isExplicitFactionHeader(line);
+    const isModifier = isModifierHeader(line);
+    const isMissionTitle = matchMissionTitleLine(line) !== null;
+
+    const hasBodyFields = hasTimeLimit || hasElapsed || hasPlayers;
+    const hasMeaningfulFields = hasMissionTitle || hasBodyFields;
+
+    const startsNewCard =
+      (isFactionHeader &&
+        ((hasFactionHeader && hasMeaningfulFields) || hasBodyFields)) ||
+      (isModifier && ((hasModifier && hasMeaningfulFields) || hasBodyFields)) ||
+      (isMissionTitle &&
+        ((hasMissionTitle && hasMeaningfulFields) ||
+          (hasPlayers && (hasTimeLimit || hasElapsed)) ||
+          (hasTimeLimit && hasElapsed))) ||
+      (isTimeLimit && hasTimeLimit) ||
+      (isLapsed && (hasElapsedLabel || hasElapsed)) ||
+      (isTimer && hasElapsed && hasMeaningfulFields);
+
+    if (startsNewCard) {
+      flush();
+    }
+
+    currentLines.push(line);
+
+    if (levelInfo) {
+      hasPlayers = true;
+      if (!levelInfo.inlineName) {
+        expectingNickname = true;
+      } else if (!isLikelyNickname(levelInfo.inlineName)) {
+        if (parseTimeLimit(levelInfo.inlineName) !== null) hasTimeLimit = true;
+        if (isElapsedLine(levelInfo.inlineName)) hasElapsed = true;
+        if (LAPSED_LABEL_REGEX.test(levelInfo.inlineName)) hasElapsedLabel = true;
+        expectingNickname = false;
+      } else {
+        expectingNickname = false;
+      }
+    } else {
+      expectingNickname = false;
+    }
+
+    if (isFactionHeader) hasFactionHeader = true;
+    if (isModifier) hasModifier = true;
+    if (isMissionTitle) hasMissionTitle = true;
+    if (isTimeLimit) hasTimeLimit = true;
+    if (isLapsed) {
+      hasElapsedLabel = true;
+      if (parseElapsedSeconds(line.replace(LAPSED_LABEL_REGEX, ' ')) !== null) {
+        hasElapsed = true;
+      }
+    }
+    if (isTimer) hasElapsed = true;
   }
+
+  flush();
 
   return blocks;
 }
 
-const EXACT_FACTION_HEADER_REGEX =
-  /^(?:terminids?|automatons?|illuminates?|терминид[ы]?|автоматон[ы]?|просветл[её]нн[ые]+)$/i;
-
 function isLikelyNickname(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed || trimmed.length > 40) return false;
+  if (DELIMITER_LINE_REGEX.test(trimmed)) return false;
   if (LEVEL_LINE_REGEX.test(trimmed)) return false;
   if (parseTimeLimit(trimmed) !== null) return false;
   if (isElapsedLine(trimmed)) return false;
   if (LAPSED_LABEL_REGEX.test(trimmed)) return false;
-  if (EXACT_FACTION_HEADER_REGEX.test(trimmed)) return false;
+  if (isExplicitFactionHeader(trimmed)) return false;
   if (isModifierHeader(trimmed)) return false;
+  if (isMissionDescriptionLine(trimmed)) return false;
+  if (matchMissionTitleLine(trimmed) !== null) return false;
   return true;
 }
 
@@ -417,10 +560,8 @@ function extractMissionTitleRaw(contentLines: string[]): string {
   const candidate = contentLines.find((line) => {
     const trimmed = line.trim();
     if (!trimmed) return false;
-    if (isExplicitFactionHeader(trimmed) && trimmed.split(/\s+/).length <= 2) {
-      return false;
-    }
-    if (MODIFIER_HEADER_REGEX.test(trimmed)) return false;
+    if (isExplicitFactionHeader(trimmed)) return false;
+    if (isModifierHeader(trimmed)) return false;
     if (LAPSED_LABEL_REGEX.test(trimmed)) return false;
     if (TIME_LIMIT_REGEX.test(trimmed)) return false;
     return trimmed.length >= 4;
@@ -440,6 +581,7 @@ export function parseSingleLobbyBlock(
   if (lines.length === 0) return null;
 
   const excludedIndices = new Set<number>();
+  const inlineMetadataLines: string[] = [];
   const players: ParsedPlayer[] = [];
   let parsedTimeLimit: 12 | 15 | 20 | 40 | null = null;
   let elapsedSeconds = 0;
@@ -447,14 +589,19 @@ export function parseSingleLobbyBlock(
 
   // Pass 1: Extract players (Level + inline or next-line nickname)
   for (let i = 0; i < lines.length; i++) {
-    const match = lines[i].match(LEVEL_LINE_REGEX);
-    if (!match) continue;
-
-    const rawLevel = fixOcrDigits(match[1]);
-    if (rawLevel === null || rawLevel < 1 || rawLevel > 150) continue;
+    const levelInfo = parseLevelLine(lines[i]);
+    if (!levelInfo) continue;
 
     excludedIndices.add(i);
-    let name = match[2]?.trim() ?? '';
+    let name = '';
+
+    if (levelInfo.inlineName) {
+      if (isLikelyNickname(levelInfo.inlineName)) {
+        name = levelInfo.inlineName;
+      } else {
+        inlineMetadataLines.push(levelInfo.inlineName);
+      }
+    }
 
     if (!name && i + 1 < lines.length && isLikelyNickname(lines[i + 1])) {
       name = lines[i + 1].trim();
@@ -468,33 +615,30 @@ export function parseSingleLobbyBlock(
 
     players.push({
       name,
-      level: rawLevel,
-      role: classifyPlayerRole(rawLevel),
+      level: levelInfo.level,
+      role: classifyPlayerRole(levelInfo.level),
     });
   }
 
-  // Pass 2: Extract time limit & elapsed time from remaining lines
-  for (let i = 0; i < lines.length; i++) {
-    if (excludedIndices.has(i)) continue;
-    const line = lines[i];
-
+  // Pass 2: Extract time limit & elapsed time from remaining lines and inline metadata
+  const applyTimeMetadata = (line: string): boolean => {
     if (parsedTimeLimit === null) {
       const limit = parseTimeLimit(line);
       if (limit !== null) {
         parsedTimeLimit = limit;
-        excludedIndices.add(i);
-        continue;
+        return true;
       }
     }
 
     if (LAPSED_LABEL_REGEX.test(line)) {
-      excludedIndices.add(i);
-      const inlineElapsed = parseElapsedSeconds(line.replace(LAPSED_LABEL_REGEX, ' '));
+      const inlineElapsed = parseElapsedSeconds(
+        line.replace(LAPSED_LABEL_REGEX, ' ')
+      );
       if (inlineElapsed !== null && !hasElapsed) {
         elapsedSeconds = inlineElapsed;
         hasElapsed = true;
       }
-      continue;
+      return true;
     }
 
     if (!hasElapsed) {
@@ -502,9 +646,22 @@ export function parseSingleLobbyBlock(
       if (secs !== null) {
         elapsedSeconds = secs;
         hasElapsed = true;
-        excludedIndices.add(i);
+        return true;
       }
     }
+
+    return false;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    if (excludedIndices.has(i)) continue;
+    if (applyTimeMetadata(lines[i])) {
+      excludedIndices.add(i);
+    }
+  }
+
+  for (const metaLine of inlineMetadataLines) {
+    applyTimeMetadata(metaLine);
   }
 
   // Pass 3: Detect faction, modifiers, and mission on clean non-player/non-timer lines
