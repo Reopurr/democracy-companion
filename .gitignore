@@ -1,0 +1,16 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Environment variables
+.env
+.env.*
+
+# Local references and internal specs (do not publish)
+references/
+SPEC.md
+
+# OS / logs
+.DS_Store
+Thumbs.db
+*.log

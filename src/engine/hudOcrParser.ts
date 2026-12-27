@@ -1,0 +1,437 @@
+import { clampResourceValue } from '@/data/constants';
+import type { ResourceBalances, ResourceKey } from '@/types';
+
+export interface HudOcrParseResult {
+  values: Partial<ResourceBalances>;
+  matchedFields: ResourceKey[];
+  warnings: string[];
+}
+
+function fixNumericToken(raw: string): number | null {
+  // Reject tokens without any real ASCII digit so icon artifacts like "R", "S", "SC", "O", "l" never become numbers
+  if (!/[0-9]/.test(raw)) return null;
+
+  const normalized = raw
+    .replace(/[OoОо]/g, '0')
+    .replace(/[lI|]/g, '1')
+    .replace(/[Ss]/g, '5')
+    .replace(/[,.\s\u00A0]/g, '')
+    .trim();
+
+  if (!/^\d+$/.test(normalized)) return null;
+  const parsed = Number.parseInt(normalized, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+// Match numbers with optional comma/dot thousands separators or strict 1-3 + 3-digit spaced thousands
+const DIGIT_CHAR = '[0-9OoОоlI|Ss]';
+const NUMBER_TOKEN = `(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}{1,3}(?:\\s+${DIGIT_CHAR}{3})(?!${DIGIT_CHAR})|${DIGIT_CHAR}+(?:[,\\.]${DIGIT_CHAR}+)?)`;
+
+// Pure token matcher used when scanning raw HUD text without labels (no ASCII spaces inside)
+const PURE_NUM_TOKEN_GLOBAL = new RegExp(
+  `(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}+(?:[,\\.]${DIGIT_CHAR}+)?)(?![A-Za-zА-Яа-яЁё0-9])`,
+  'g'
+);
+
+const LEVEL_REGEX = /(?:level|lvl|уровень|ур\.?)\s*[:\-]?\s*([0-9OoОоlI|Ss]+)/i;
+
+const LABEL_PATTERNS: Array<{ key: ResourceKey; regex: RegExp }> = [
+  {
+    key: 'level',
+    regex: new RegExp(`(?:level|lvl|уровень|ур\\.?)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`, 'i'),
+  },
+  {
+    key: 'requisition',
+    regex: new RegExp(
+      `(?:requisition(?:\\s+slips)?|реквизици[яи]|req\\.?|\\bR\\b)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`,
+      'i'
+    ),
+  },
+  {
+    key: 'medals',
+    regex: new RegExp(`(?:medals?|медал[ьи]|медалей)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`, 'i'),
+  },
+  {
+    key: 'superCredits',
+    regex: new RegExp(
+      `(?:super\\s*credits?|супер\\s*кредит[ыов]?|\\bSC\\b)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`,
+      'i'
+    ),
+  },
+  {
+    key: 'commonSamples',
+    regex: new RegExp(
+      `(?:common(?:\\s+samples?)?|обычн[ыех]+|зел[её]н[ыех]+)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`,
+      'i'
+    ),
+  },
+  {
+    key: 'rareSamples',
+    regex: new RegExp(
+      `(?:rare(?:\\s+samples?)?|редк[иех]+|оранж[евыех]*)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`,
+      'i'
+    ),
+  },
+  {
+    key: 'superSamples',
+    regex: new RegExp(
+      `(?:super\\s*samples?|супер[\\s\\-]*образц[ыов]?|розов[ыех]+)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`,
+      'i'
+    ),
+  },
+];
+
+// Explicit multi-letter resource labels paired with a numeric value on the same line
+// (excludes Level, bare tab headers like "SUPER CREDITS", and icon artifacts "R" / "SC")
+const EXPLICIT_VALUED_LABEL_PATTERNS: RegExp[] = [
+  new RegExp(`(?:requisition(?:\\s+slips)?|реквизици[яи]|req\\.)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`, 'i'),
+  new RegExp(`(?:medals?|медал[ьи]|медалей)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`, 'i'),
+  new RegExp(`(?:super\\s*credits?|супер\\s*кредит[ыов]?)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`, 'i'),
+  new RegExp(`(?:common(?:\\s+samples?)?|обычн[ыех]+|зел[её]н[ыех]+)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`, 'i'),
+  new RegExp(`(?:rare(?:\\s+samples?)?|редк[иех]+|оранж[евыех]*)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`, 'i'),
+  new RegExp(`(?:super\\s*samples?|супер[\\s\\-]*образц[ыов]?|розов[ыех]+)\\s*[:\\-]?\\s*${NUMBER_TOKEN}`, 'i'),
+];
+
+function hasExplicitValuedResourceLabel(input: string): boolean {
+  const lines = input.split(/\r?\n/);
+  for (const line of lines) {
+    for (const regex of EXPLICIT_VALUED_LABEL_PATTERNS) {
+      const m = line.match(regex);
+      if (m?.[1] && fixNumericToken(m[1]) !== null) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// Other known HUD cap ratios that indicate a labeled/ratio dump rather than raw HD2 corner OCR
+const OTHER_CAP_RATIO_REGEX =
+  /\/\s*(?:5[0OoОо][,.\s\u00A0]?[0OoОо]{3}|5[0OoОо]{2}|[1lI|][0OoОо]{2})(?![0-9OoОоlI|Ss])/;
+
+// Medals denominator anchor: "/ 350" or "/ 250" (never matches "/ 2500")
+const MEDAL_ANCHOR_REGEX =
+  /\/\s*([32][5Ss][0OoОо])(?![0-9OoОоlI|Ss,.][0-9OoОоlI|Ss])/;
+
+function extractPureNumbers(segment: string): number[] {
+  const result: number[] = [];
+  PURE_NUM_TOKEN_GLOBAL.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = PURE_NUM_TOKEN_GLOBAL.exec(segment)) !== null) {
+    const num = fixNumericToken(m[1]);
+    if (num !== null) {
+      result.push(num);
+    }
+  }
+  return result;
+}
+
+function stripNonMedalFractions(text: string): string {
+  // Remove fractions like "2,044 / 2,500" (same line or across newline) whose denominator is NOT 350 or 250.
+  // Check trailing "/ 350" or "/ 250" in the callback (never in regex lookahead) so the denominator cannot backtrack.
+  const numPat = `${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}+`;
+  const fractionRegex = new RegExp(
+    `(?<![0-9OoОоlI|Ss])(${numPat})[ \\t\\r\\n]*/[ \\t]*(${numPat})(?![0-9OoОоlI|Ss])`,
+    'g'
+  );
+  return text.replace(
+    fractionRegex,
+    (full, _num: string, denomRaw: string, offset: number, source: string) => {
+      const denom = fixNumericToken(denomRaw);
+      if (denom === 350 || denom === 250) {
+        return full;
+      }
+      const rest = source.slice(offset + full.length);
+      if (/^[ \t]*\/[ \t]*[32][5Ss][0OoОо](?![0-9OoОоlI|Ss])/.test(rest)) {
+        return full;
+      }
+      return ' ';
+    }
+  );
+}
+
+function assignField(
+  values: Partial<ResourceBalances>,
+  matched: Set<ResourceKey>,
+  key: ResourceKey,
+  rawToken: string
+): void {
+  if (matched.has(key)) return;
+  const num = fixNumericToken(rawToken);
+  if (num === null) return;
+  values[key] = clampResourceValue(key, num);
+  matched.add(key);
+}
+
+function setClamped(
+  values: Partial<ResourceBalances>,
+  matched: Set<ResourceKey>,
+  key: ResourceKey,
+  rawNumber: number
+): void {
+  values[key] = clampResourceValue(key, rawNumber);
+  matched.add(key);
+}
+
+function parseRawHudByMedalAnchor(input: string): HudOcrParseResult | null {
+  if (hasExplicitValuedResourceLabel(input)) return null;
+  if (OTHER_CAP_RATIO_REGEX.test(input)) return null;
+
+  const anchorCheck = input.match(MEDAL_ANCHOR_REGEX);
+  if (!anchorCheck) return null;
+
+  const values: Partial<ResourceBalances> = {};
+  const matched = new Set<ResourceKey>();
+  const warnings: string[] = [];
+
+  // Strip FPS counters (e.g. "222 FPS", "240 FPS") captured from the top-left overlay
+  let working = input.replace(/\b\d+\s*fps\b/gi, ' ');
+
+  // Step A: Extract Level and remove that phrase from the token stream
+  const levelMatch = working.match(LEVEL_REGEX);
+  if (levelMatch?.[1]) {
+    assignField(values, matched, 'level', levelMatch[1]);
+    working = working.replace(levelMatch[0], ' ');
+  }
+
+  // Step B: Remove non-medal fractions (e.g., XP "2,044 / 2,500")
+  working = stripNonMedalFractions(working);
+
+  // Step C: Locate medal cap anchor "/ 350" or "/ 250"
+  const anchorMatch = working.match(MEDAL_ANCHOR_REGEX);
+  if (!anchorMatch || anchorMatch.index === undefined) return null;
+
+  const capVal = fixNumericToken(anchorMatch[1]) ?? 350;
+  const beforeAnchor = working.slice(0, anchorMatch.index);
+  const afterAnchor = working.slice(anchorMatch.index + anchorMatch[0].length);
+
+  // Check Step D1: 2-line row-merged OCR layout, e.g.:
+  //   30,980 R 83 Level 23
+  //   940 / 350 36 177 27
+  const beforeLines = beforeAnchor
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  const lastBeforeLine = beforeLines[beforeLines.length - 1] ?? '';
+  const anchorLineNums = extractPureNumbers(lastBeforeLine);
+  const prevNonEmptyNumLines = beforeLines
+    .slice(0, -1)
+    .map((l) => extractPureNumbers(l))
+    .filter((nums) => nums.length > 0);
+
+  let resolvedBefore = false;
+  if (
+    anchorLineNums.length === 1 &&
+    prevNonEmptyNumLines.length === 1 &&
+    prevNonEmptyNumLines[0].length === 2
+  ) {
+    const [reqCandidate, medalsCandidate] = prevNonEmptyNumLines[0];
+    if (medalsCandidate <= capVal) {
+      setClamped(values, matched, 'requisition', reqCandidate);
+      setClamped(values, matched, 'medals', medalsCandidate);
+      setClamped(values, matched, 'superCredits', anchorLineNums[0]);
+      resolvedBefore = true;
+    }
+  }
+
+  // Step E (or D2 single-line merged fallback): Columnar scan before anchor
+  if (!resolvedBefore) {
+    const beforeNums = extractPureNumbers(beforeAnchor);
+    if (beforeNums.length === 0) return null;
+
+    // Single-line merged layout: "30,980 R 83 Level 23 / 940 / 350 36 177 27"
+    if (
+      beforeNums.length === 3 &&
+      beforeNums[2] > capVal &&
+      beforeNums[1] <= capVal
+    ) {
+      setClamped(values, matched, 'requisition', beforeNums[0]);
+      setClamped(values, matched, 'medals', beforeNums[1]);
+      setClamped(values, matched, 'superCredits', beforeNums[2]);
+    } else {
+      const medals = beforeNums[beforeNums.length - 1];
+      setClamped(values, matched, 'medals', medals);
+      const prefix = beforeNums.slice(0, -1);
+      if (prefix.length === 2) {
+        setClamped(values, matched, 'requisition', prefix[0]);
+        setClamped(values, matched, 'superCredits', prefix[1]);
+      } else if (prefix.length === 1) {
+        setClamped(values, matched, 'superCredits', prefix[0]);
+      } else if (prefix.length > 2) {
+        setClamped(values, matched, 'requisition', prefix[prefix.length - 2]);
+        setClamped(values, matched, 'superCredits', prefix[prefix.length - 1]);
+        warnings.push(
+          'Обнаружены лишние числа до блока медалей — проверьте значения R и SC.'
+        );
+      }
+    }
+  }
+
+  // Collect samples after the medal cap anchor
+  const afterNums = extractPureNumbers(afterAnchor);
+  if (afterNums.length >= 3) {
+    const [common, rare, sup] = afterNums;
+    if (common <= 500 && rare <= 250 && sup <= 100) {
+      setClamped(values, matched, 'commonSamples', common);
+      setClamped(values, matched, 'rareSamples', rare);
+      setClamped(values, matched, 'superSamples', sup);
+    }
+  }
+
+  return {
+    values,
+    matchedFields: Array.from(matched),
+    warnings,
+  };
+}
+
+export function parseHudOcr(input: string): HudOcrParseResult {
+  const values: Partial<ResourceBalances> = {};
+  const matched = new Set<ResourceKey>();
+  const warnings: string[] = [];
+
+  if (!input.trim()) {
+    return { values, matchedFields: [], warnings: [] };
+  }
+
+  // Priority pass: real raw Helldivers 2 HUD OCR without labels anchored on "/ 350" or "/ 250"
+  const rawAnchorResult = parseRawHudByMedalAnchor(input);
+  if (rawAnchorResult && rawAnchorResult.matchedFields.length > 0) {
+    return rawAnchorResult;
+  }
+
+  const lines = input
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  // Pass 1: Explicit labeled EN/RU patterns.
+  // Remove matched "label value [/ cap]" spans from ratioLines so Pass 2 won't double-count "Rare 140 / 250" as Medals.
+  const capStripRegex = new RegExp(`\\s*/\\s*${NUMBER_TOKEN}`, 'g');
+  const ratioLines: string[] = [];
+  for (const line of lines) {
+    let remainingForRatios = line;
+    const cleaned = line.replace(capStripRegex, ' ');
+    for (const { key, regex } of LABEL_PATTERNS) {
+      if (matched.has(key)) continue;
+      const match = cleaned.match(regex);
+      if (match?.[1]) {
+        const parsed = fixNumericToken(match[1]);
+        if (parsed !== null) {
+          assignField(values, matched, key, match[1]);
+          const labelWithOptionalCap = new RegExp(
+            `${regex.source}(?:\\s*/\\s*${NUMBER_TOKEN})?`,
+            'i'
+          );
+          remainingForRatios = remainingForRatios.replace(labelWithOptionalCap, ' ');
+        }
+      }
+    }
+    if (remainingForRatios.trim()) {
+      ratioLines.push(remainingForRatios.trim());
+    }
+  }
+
+  // Pass 2: Unlabeled cap-ratio detection (e.g., "38500/50000", "210/350", "44O/5OO", "88/lOO")
+  // Do NOT allow ASCII spaces inside numbers here so "210/350 440/500" stays two separate ratios.
+  const ratioToken = `(${DIGIT_CHAR}+(?:[,\\.\\u00A0]${DIGIT_CHAR}+)*)`;
+  const ratioRegex = new RegExp(`${ratioToken}\\s*/\\s*${ratioToken}`, 'g');
+  const ratioMatches: Array<{ value: number; cap: number }> = [];
+  for (const line of ratioLines) {
+    let m: RegExpExecArray | null;
+    ratioRegex.lastIndex = 0;
+    while ((m = ratioRegex.exec(line)) !== null) {
+      const value = fixNumericToken(m[1]);
+      const cap = fixNumericToken(m[2]);
+      if (value !== null && cap !== null) {
+        ratioMatches.push({ value, cap });
+      }
+    }
+  }
+
+  for (const { value, cap } of ratioMatches) {
+    if (cap === 50000 && !matched.has('requisition')) {
+      values.requisition = clampResourceValue('requisition', value);
+      matched.add('requisition');
+    } else if (cap === 350 && !matched.has('medals')) {
+      values.medals = clampResourceValue('medals', value);
+      matched.add('medals');
+    } else if (cap === 500 && !matched.has('commonSamples')) {
+      values.commonSamples = clampResourceValue('commonSamples', value);
+      matched.add('commonSamples');
+    } else if (cap === 100 && !matched.has('superSamples')) {
+      values.superSamples = clampResourceValue('superSamples', value);
+      matched.add('superSamples');
+    } else if (cap === 250) {
+      if (!matched.has('medals')) {
+        values.medals = clampResourceValue('medals', value);
+        matched.add('medals');
+      } else if (!matched.has('rareSamples')) {
+        values.rareSamples = clampResourceValue('rareSamples', value);
+        matched.add('rareSamples');
+      }
+    }
+  }
+
+  // Pass 3: Unlabeled positional fallback for raw HUD numeric dumps (3..7 values)
+  if (matched.size === 0) {
+    const rawNumbers = input
+      .split(/[\r\n\t]+/)
+      .flatMap(
+        (seg) =>
+          seg.match(
+            new RegExp(`\\b${DIGIT_CHAR}+(?:[,\\.\\u00A0]${DIGIT_CHAR}+)*\\b`, 'g')
+          ) ?? []
+      )
+      .map((tok) => fixNumericToken(tok))
+      .filter((n): n is number => n !== null);
+
+    if (rawNumbers.length >= 3 && rawNumbers.length <= 7) {
+      const positionalOrder: ResourceKey[] =
+        rawNumbers.length === 3
+          ? ['commonSamples', 'rareSamples', 'superSamples']
+          : rawNumbers.length === 6
+            ? [
+                'requisition',
+                'medals',
+                'superCredits',
+                'commonSamples',
+                'rareSamples',
+                'superSamples',
+              ]
+            : rawNumbers.length === 7
+              ? [
+                  'level',
+                  'requisition',
+                  'medals',
+                  'superCredits',
+                  'commonSamples',
+                  'rareSamples',
+                  'superSamples',
+                ]
+              : ['requisition', 'medals', 'superCredits', 'commonSamples', 'rareSamples'];
+
+      positionalOrder.forEach((key, idx) => {
+        const val = rawNumbers[idx];
+        if (val !== undefined) {
+          values[key] = clampResourceValue(key, val);
+          matched.add(key);
+        }
+      });
+
+      warnings.push(
+        'Распознаны числа без подписей — проверьте соответствие полей перед применением.'
+      );
+    } else {
+      warnings.push(
+        'Не удалось уверенно распознать ресурсы. Укажите подписи (например, Medals 120) или вставьте сырой HUD с дробью / 350.'
+      );
+    }
+  }
+
+  return {
+    values,
+    matchedFields: Array.from(matched),
+    warnings,
+  };
+}

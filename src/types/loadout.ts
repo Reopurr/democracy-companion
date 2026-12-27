@@ -1,0 +1,101 @@
+import type {
+  ArmorClass,
+  MissionTypeId,
+  ShipModule,
+  Stratagem,
+  Warbond,
+} from './armory';
+import type { BilingualText, FactionId, ResourceCost } from './common';
+
+export type PlaystyleId =
+  | 'solo_carry'
+  | 'max_dps'
+  | 'speedrun_stealth'
+  | 'tank_survival';
+
+export type PartyGapModifier = 'balanced' | 'anti_tank' | 'horde_clear';
+
+export interface LoadoutRequest {
+  faction: FactionId;
+  missionType: MissionTypeId;
+  playstyle: PlaystyleId;
+  partyGap: PartyGapModifier;
+  takenBoosters: string[];
+  overrides?: Partial<Record<LoadoutSlotKey, string>>;
+}
+
+export type LoadoutSlotKey =
+  | 'primary'
+  | 'secondary'
+  | 'grenade'
+  | 'armor'
+  | 'booster'
+  | 'stratagem1'
+  | 'stratagem2'
+  | 'stratagem3'
+  | 'stratagem4';
+
+export interface LoadoutUpgradeHint {
+  name: BilingualText;
+  itemNameRu: string;
+  sourceRu: string;
+  scoreDelta: number;
+  warbondId?: string;
+  warbondNameEn?: string;
+  warbondNameRu?: string;
+  page?: number;
+}
+
+export interface LoadoutAlternative {
+  id: string;
+  name: BilingualText;
+  nameRu: string;
+  score: number;
+  armorClass?: ArmorClass;
+}
+
+export interface LoadoutSlotItem {
+  slotKey: LoadoutSlotKey;
+  id: string;
+  name: BilingualText;
+  score: number;
+  armorClass?: ArmorClass;
+  subtitleRu?: string;
+  alternatives: LoadoutAlternative[];
+  upgradeHint: LoadoutUpgradeHint | null;
+}
+
+export interface RoleCoverage {
+  chaff: number;
+  medPen: number;
+  antiTank: number;
+  spawner: number;
+}
+
+export interface LoadoutResult {
+  request: LoadoutRequest;
+  slots: Record<LoadoutSlotKey, LoadoutSlotItem | null>;
+  coverage: RoleCoverage;
+  synergyNotesRu: string[];
+  warningsRu: string[];
+}
+
+export interface RoadmapRecommendation {
+  nextWarbonds: Array<{
+    warbond: Warbond;
+    netCostSc: number;
+    deficitSc: number;
+    progressRatio: number;
+  }>;
+  buyNowStratagems: Stratagem[];
+  saveForLevelStratagems: Array<{
+    level: number;
+    items: Stratagem[];
+    totalCostR: number;
+  }>;
+  buyNowModules: ShipModule[];
+  nextTargetModules: Array<{
+    module: ShipModule;
+    deficits: ResourceCost;
+  }>;
+}

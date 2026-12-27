@@ -1,0 +1,1020 @@
+import { FACTION_META, STARTER_UNLOCKED_ITEMS, STARTER_UNLOCKED_STRATAGEMS } from '@/data/constants';
+import { STRATAGEMS } from '@/data/stratagems';
+import {
+  ALL_WARBOND_ITEMS,
+  STARTER_EQUIPMENT,
+  WARBOND_BY_ID,
+  WARBOND_ITEM_BY_ID,
+  WARBOND_STRATAGEM_ITEM_BY_STRATAGEM_ID,
+} from '@/data/warbonds';
+import type {
+  FactionId,
+  LanguageMode,
+  LoadoutRequest,
+  LoadoutResult,
+  LoadoutSlotItem,
+  LoadoutSlotKey,
+  LoadoutUpgradeHint,
+  MissionTypeId,
+  PartyGapModifier,
+  PlaystyleId,
+  RoleCoverage,
+  RoleTag,
+  Stratagem,
+  UserProfile,
+  WarbondItem,
+} from '@/types';
+
+const FULL_ITEM_POOL: WarbondItem[] = [...STARTER_EQUIPMENT, ...ALL_WARBOND_ITEMS];
+
+const NARROW_AT_STRIKES = new Set([
+  'eagle-500kg-bomb',
+  'orbital-precision-strike',
+  'orbital-railcannon-strike',
+  'eagle-110mm-rocket-pods',
+]);
+
+const AT_POCKET_GRENADES = new Set([
+  'g-123-thermite',
+  'g-60-anti-tank-seeker',
+  'g-40k-meltamine',
+]);
+
+const AT_POCKET_SECONDARIES = new Set(['gp-20-ultimatum', 'p-34-breacher', 'p-40k-bolt-pistol']);
+
+const EXPLOSIVE_SECONDARIES = new Set(['gp-31-grenade-pistol', 'gp-20-ultimatum', 'plas-15-loyalist']);
+
+const BLAST_RESIST_PASSIVES = new Set([
+  'fortified',
+  'ballistic_padding',
+  'concussive_padding',
+  'heavy_fortress',
+  'supplemental_padding',
+]);
+
+const MISSION_LABEL_RU: Record<MissionTypeId, string> = {
+  standard: '40м Стандарт',
+  blitz: 'Блиц (12м)',
+  eradicate: 'Истребление (15м)',
+  defense: 'Защита точки (20м)',
+};
+
+const PLAYSTYLE_LABEL_RU: Record<PlaystyleId, string> = {
+  solo_carry: 'Универсальный солдат (Solo Carry)',
+  max_dps: 'Макс. ДПС',
+  speedrun_stealth: 'Спидран / Стелс',
+  tank_survival: 'Танк / Выживание',
+};
+
+const PARTY_GAP_LABEL_RU: Record<PartyGapModifier, string> = {
+  balanced: 'Сбалансировано',
+  anti_tank: 'Упор в Анти-танк',
+  horde_clear: 'Упор в зачистку орды',
+};
+
+const STRATAGEM_SLOT_KEYS: LoadoutSlotKey[] = [
+  'stratagem1',
+  'stratagem2',
+  'stratagem3',
+  'stratagem4',
+];
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export function isEqualAlternativeScore(
+  altScore: number,
+  mainScore: number
+): boolean {
+  return Math.abs(altScore - mainScore) <= 0.1 + 1e-9;
+}
+
+function getUnlockedItemSet(profile: UserProfile): Set<string> {
+  if (profile.unlockAll) {
+    return new Set(FULL_ITEM_POOL.map((i) => i.id));
+  }
+  const set = new Set<string>([
+    ...STARTER_UNLOCKED_ITEMS,
+    ...profile.unlockedWarbondItems,
+  ]);
+  for (const stratId of profile.unlockedStratagems) {
+    const linked = WARBOND_STRATAGEM_ITEM_BY_STRATAGEM_ID[stratId];
+    if (linked) set.add(linked.id);
+  }
+  return set;
+}
+
+function getUnlockedStratagemSet(profile: UserProfile): Set<string> {
+  if (profile.unlockAll) {
+    return new Set(STRATAGEMS.map((s) => s.id));
+  }
+  const set = new Set<string>([
+    ...STARTER_UNLOCKED_STRATAGEMS,
+    ...profile.unlockedStratagems,
+  ]);
+  for (const itemId of profile.unlockedWarbondItems) {
+    const item = WARBOND_ITEM_BY_ID[itemId];
+    if (item?.stratagemId) set.add(item.stratagemId);
+  }
+  return set;
+}
+
+function hasTag(tags: RoleTag[] | undefined, tag: RoleTag): boolean {
+  return Boolean(tags && tags.includes(tag));
+}
+
+function isPermanentSupport(s: Stratagem): boolean {
+  return hasTag(s.tags, 'support_weapon') && !hasTag(s.tags, 'expendable');
+}
+
+function isExpendableSupport(s: Stratagem): boolean {
+  return hasTag(s.tags, 'expendable');
+}
+
+function isSupportSlotItem(s: Stratagem): boolean {
+  return isPermanentSupport(s) || isExpendableSupport(s);
+}
+
+function allowSecondaryExpendable(request: LoadoutRequest): boolean {
+  return request.missionType === 'defense' || request.partyGap === 'anti_tank';
+}
+
+function getShipTier(profile: UserProfile, dept: keyof UserProfile['shipModuleTiers']): number {
+  if (profile.unlockAll) return 5;
+  return profile.shipModuleTiers[dept] ?? 0;
+}
+
+function itemSourceRu(item: WarbondItem): string {
+  const wb = WARBOND_BY_ID[item.warbondId];
+  const wbName = wb ? wb.nameRu : item.warbondId;
+  return `${wbName} · Стр. ${item.page}`;
+}
+
+function stratagemSourceRu(strat: Stratagem): string {
+  if (strat.warbondId) {
+    const wb = WARBOND_BY_ID[strat.warbondId];
+    const item = strat.warbondItemId ? WARBOND_ITEM_BY_ID[strat.warbondItemId] : undefined;
+    const wbName = wb ? wb.nameRu : strat.warbondId;
+    return item ? `${wbName} · Стр. ${item.page}` : wbName;
+  }
+  return `Уровень ${strat.levelRequired} · ${strat.costR.toLocaleString('ru-RU')} R`;
+}
+
+function scoreTagsForContext(
+  tags: RoleTag[] | undefined,
+  request: LoadoutRequest
+): number {
+  let delta = 0;
+  if (!tags || tags.length === 0) return 0;
+
+  if (request.partyGap === 'anti_tank') {
+    if (tags.includes('anti_tank')) delta += 2.2;
+    if (tags.includes('med_pen')) delta += 0.6;
+  } else if (request.partyGap === 'horde_clear') {
+    if (tags.includes('chaff')) delta += 2.2;
+    if (tags.includes('close_range_safe')) delta += 0.6;
+  }
+
+  if (request.playstyle === 'max_dps') {
+    if (tags.includes('chaff')) delta += 0.5;
+    if (tags.includes('anti_tank')) delta += 0.5;
+  } else if (request.playstyle === 'speedrun_stealth') {
+    if (tags.includes('spawner')) delta += 0.8;
+    if (tags.includes('eagle')) delta += 0.6;
+  } else if (request.playstyle === 'tank_survival') {
+    if (tags.includes('close_range_safe')) delta += 0.6;
+  }
+
+  if (request.missionType === 'blitz' && tags.includes('spawner')) {
+    delta += 1.4;
+  }
+  if (request.missionType === 'defense' || request.missionType === 'eradicate') {
+    if (tags.includes('sentry')) delta += 1.6;
+    if (tags.includes('expendable')) delta += 0.9;
+  }
+
+  return delta;
+}
+
+function scoreItemBase(
+  item: WarbondItem,
+  request: LoadoutRequest,
+  extra?: { explosivePrimary?: boolean }
+): number {
+  const base = item.factionRatings?.[request.faction] ?? 5;
+  const missionMod = item.missionModifiers?.[request.missionType] ?? 0;
+  let score = base + missionMod + scoreTagsForContext(item.tags, request);
+
+  if (item.type === 'armor') {
+    const passiveId = item.armorPassive?.id ?? '';
+    if (request.playstyle === 'speedrun_stealth') {
+      if (item.armorClass === 'light') score += 2.0;
+      else if (item.armorClass === 'heavy') score -= 1.5;
+      if (passiveId === 'scout' || passiveId === 'reduced_signature' || passiveId === 'stationary_shroud' || passiveId === 'feet_first') {
+        score += 2.0;
+      }
+    } else if (request.playstyle === 'tank_survival') {
+      if (item.armorClass === 'heavy') score += 2.0;
+      else if (item.armorClass === 'light') score -= 1.2;
+      if (BLAST_RESIST_PASSIVES.has(passiveId) || passiveId === 'med_kit' || passiveId === 'democracy_protects' || passiveId === 'extra_padding' || passiveId === 'acclimated') {
+        score += 1.6;
+      }
+    } else if (request.playstyle === 'max_dps') {
+      if (passiveId === 'siege_ready' || passiveId === 'true_grit' || passiveId === 'peak_physique' || passiveId === 'gunslinger') {
+        score += 1.6;
+      }
+    } else {
+      if (item.armorClass === 'medium') score += 0.4;
+      if (passiveId === 'siege_ready' || passiveId === 'true_grit' || passiveId === 'med_kit' || passiveId === 'democracy_protects' || passiveId === 'engineering_kit' || passiveId === 'extra_padding') {
+        score += 0.8;
+      }
+    }
+
+    if (extra?.explosivePrimary && BLAST_RESIST_PASSIVES.has(passiveId)) {
+      score += 0.8;
+    }
+  }
+
+  if (item.type === 'secondary' && extra?.explosivePrimary) {
+    if (hasTag(item.tags, 'close_range_safe')) {
+      score += 3.0;
+    }
+    if (EXPLOSIVE_SECONDARIES.has(item.id)) {
+      score -= 2.0;
+    }
+  }
+
+  if (item.type === 'booster') {
+    const isStaticDefense =
+      request.missionType === 'defense' || request.missionType === 'eradicate';
+    if (isStaticDefense) {
+      if (item.id === 'booster-stamina-enhancement') {
+        score -= 4.5;
+      } else if (item.id === 'booster-armed-resupply-pods') {
+        score += request.missionType === 'defense' ? 2.0 : 1.5;
+      } else if (item.id === 'booster-localization-confusion') {
+        score += 1.5;
+      }
+    }
+    if (request.playstyle === 'speedrun_stealth' && (item.id === 'booster-stamina-enhancement' || item.id === 'booster-muscle-enhancement' || item.id === 'booster-concealed-insertion' || item.id === 'booster-uav-recon')) {
+      score += 1.5;
+    }
+    if (request.playstyle === 'tank_survival' && (item.id === 'booster-vitality-enhancement' || item.id === 'booster-experimental-infusion')) {
+      score += 1.5;
+    }
+    if (request.playstyle === 'max_dps' && (item.id === 'booster-experimental-infusion' || item.id === 'booster-hellpod-space-optimization')) {
+      score += 1.0;
+    }
+    if (request.playstyle === 'solo_carry' && (item.id === 'booster-hellpod-space-optimization' || item.id === 'booster-vitality-enhancement' || (!isStaticDefense && item.id === 'booster-stamina-enhancement') || item.id === 'booster-experimental-infusion')) {
+      score += 1.0;
+    }
+  }
+
+  return score;
+}
+
+function scoreStratagem(
+  strat: Stratagem,
+  request: LoadoutRequest,
+  profile: UserProfile,
+  context: {
+    explosivePrimary: boolean;
+    hasPocketAt: boolean;
+  }
+): number {
+  const base = strat.factionRatings[request.faction] ?? 5;
+  const missionMod = strat.missionModifiers?.[request.missionType] ?? 0;
+  let score = base + missionMod + scoreTagsForContext(strat.tags, request);
+
+  const hangarTier = getShipTier(profile, 'hangar');
+  const roboticsTier = getShipTier(profile, 'robotics');
+  const orbitalTier = getShipTier(profile, 'orbital');
+
+  // Rule 7: Hangar T3 (Expanded Weapons Bay) dramatically impacts Eagle 500kg
+  if (strat.id === 'eagle-500kg-bomb') {
+    if (hangarTier < 3) {
+      score -= 2.8;
+    } else {
+      score += 0.8;
+    }
+  } else if (hasTag(strat.tags, 'eagle') && hangarTier >= 3) {
+    score += 0.3;
+  }
+
+  if (hasTag(strat.tags, 'sentry') && roboticsTier >= 2) {
+    score += roboticsTier >= 3 ? 0.8 : 0.4;
+  }
+  if (hasTag(strat.tags, 'orbital') && orbitalTier >= 2) {
+    score += orbitalTier >= 3 ? 0.5 : 0.25;
+  }
+
+  // Rule 6: Explosive primary boosts close-range safe drones / support weapons
+  if (context.explosivePrimary && hasTag(strat.tags, 'close_range_safe')) {
+    score += 1.0;
+  }
+
+  // Rule 8: Thermite / Ultimatum pocket AT synergy frees support slot for chaff/med_pen
+  if (context.hasPocketAt) {
+    const isChaffOrMedSupport =
+      (hasTag(strat.tags, 'support_weapon') || hasTag(strat.tags, 'backpack')) &&
+      (hasTag(strat.tags, 'chaff') || hasTag(strat.tags, 'med_pen')) &&
+      !hasTag(strat.tags, 'anti_tank');
+    if (isChaffOrMedSupport) {
+      score += 1.5;
+    }
+  }
+
+  // Playstyle tweaks for stratagems
+  if (request.playstyle === 'speedrun_stealth' && (strat.id === 'lift-850-jump-pack' || strat.id === 'lift-182-warp-pack' || strat.id === 'lift-860-hover-pack')) {
+    score += 1.8;
+  }
+  if (request.playstyle === 'tank_survival' && (strat.id === 'sh-32-shield-generator-pack' || strat.id === 'sh-20-ballistic-shield-backpack' || strat.id === 'sh-51-directional-shield' || strat.id === 'b-1-supply-pack')) {
+    score += 1.8;
+  }
+
+  return score;
+}
+
+function isValidStratagemCombo(
+  combo: Stratagem[],
+  request: LoadoutRequest
+): boolean {
+  const ids = new Set<string>();
+  let eagles = 0;
+  let backpacks = 0;
+  let permanentSupports = 0;
+  let totalSupports = 0;
+  let exosuits = 0;
+  let emplacements = 0;
+  const allowExtraExpendable = allowSecondaryExpendable(request);
+
+  for (const s of combo) {
+    if (ids.has(s.id)) return false;
+    ids.add(s.id);
+    if (hasTag(s.tags, 'eagle')) eagles += 1;
+    if (hasTag(s.tags, 'backpack')) backpacks += 1;
+    if (isPermanentSupport(s)) permanentSupports += 1;
+    if (isSupportSlotItem(s)) totalSupports += 1;
+    if (hasTag(s.tags, 'exosuit')) exosuits += 1;
+    if (hasTag(s.tags, 'emplacement')) emplacements += 1;
+  }
+
+  if (eagles > 2) return false;
+  if (backpacks > 1) return false;
+  if (exosuits > 1) return false;
+  if (emplacements > 1) return false;
+  if (permanentSupports > 1) return false;
+  if (!allowExtraExpendable && totalSupports > 1) return false;
+  if (allowExtraExpendable && totalSupports > 2) return false;
+
+  return true;
+}
+
+function computeCoverage(
+  equipment: Array<WarbondItem | null>,
+  stratagems: Stratagem[],
+  faction: FactionId
+): RoleCoverage {
+  const roleScore = (role: RoleTag): number => {
+    let best = 0;
+    let count = 0;
+    for (const item of equipment) {
+      if (!item || !hasTag(item.tags, role)) continue;
+      const r = item.factionRatings?.[faction] ?? 5;
+      if (r > best) best = r;
+      if (r >= 5) count += 1;
+    }
+    for (const s of stratagems) {
+      if (!hasTag(s.tags, role)) continue;
+      const r = s.factionRatings[faction] ?? 5;
+      if (r > best) best = r;
+      if (r >= 5) count += 1;
+    }
+    if (best === 0) return 0;
+    const raw = best * 8 + Math.min(20, Math.max(0, count - 1) * 10);
+    return Math.min(100, Math.round(raw));
+  };
+
+  return {
+    chaff: roleScore('chaff'),
+    medPen: roleScore('med_pen'),
+    antiTank: roleScore('anti_tank'),
+    spawner: roleScore('spawner'),
+  };
+}
+
+function evaluateComboScore(
+  combo: Stratagem[],
+  stratScores: Map<string, number>,
+  equipmentTags: Set<RoleTag>,
+  request: LoadoutRequest
+): number {
+  let total = 0;
+  let eagles = 0;
+  let narrowAtCount = 0;
+  const comboTags = new Set<RoleTag>(equipmentTags);
+
+  for (const s of combo) {
+    total += stratScores.get(s.id) ?? 0;
+    if (hasTag(s.tags, 'eagle')) eagles += 1;
+    if (NARROW_AT_STRIKES.has(s.id)) narrowAtCount += 1;
+    for (const t of s.tags) {
+      comboTags.add(t);
+    }
+  }
+
+  // Soft penalty for 2nd Eagle (Eagle Rearm trap)
+  if (eagles === 2) {
+    total -= 1.4;
+  }
+
+  // Soft penalty for stacking narrow pinpoint AT strikes
+  if (narrowAtCount >= 2) {
+    total -= 2.0 * (narrowAtCount - 1);
+  }
+
+  // Role coverage bonus (especially strong in Solo Carry)
+  const roleBonus = request.playstyle === 'solo_carry' ? 6.0 : 3.0;
+  const requiredRoles: RoleTag[] = ['chaff', 'med_pen', 'anti_tank', 'spawner'];
+  for (const role of requiredRoles) {
+    if (comboTags.has(role)) {
+      total += roleBonus;
+    }
+  }
+
+  return total;
+}
+
+function pickOptimalStratagemCombo(
+  pool: Stratagem[],
+  stratScores: Map<string, number>,
+  equipmentTags: Set<RoleTag>,
+  request: LoadoutRequest,
+  fixedBySlot: Partial<Record<LoadoutSlotKey, Stratagem>>
+): Stratagem[] {
+  const fixedList: Stratagem[] = [];
+  const fixedIds = new Set<string>();
+  for (const key of STRATAGEM_SLOT_KEYS) {
+    const s = fixedBySlot[key];
+    if (s && !fixedIds.has(s.id)) {
+      fixedList.push(s);
+      fixedIds.add(s.id);
+    }
+  }
+
+  const targetCount = Math.min(4, pool.length);
+  const remainingNeeded = Math.max(0, targetCount - fixedList.length);
+  if (remainingNeeded === 0) return fixedList.slice(0, 4);
+
+  const sortedPool = [...pool]
+    .filter((s) => !fixedIds.has(s.id))
+    .sort((a, b) => (stratScores.get(b.id) ?? 0) - (stratScores.get(a.id) ?? 0));
+
+  // Build candidate set: top items + best item covering each core role + best non-conflict fillers
+  const candidateMap = new Map<string, Stratagem>();
+  for (const s of sortedPool.slice(0, 14)) {
+    candidateMap.set(s.id, s);
+  }
+  const coreRoles: RoleTag[] = ['chaff', 'med_pen', 'anti_tank', 'spawner', 'eagle', 'orbital', 'sentry'];
+  for (const role of coreRoles) {
+    const bestForRole = sortedPool.find((s) => hasTag(s.tags, role));
+    if (bestForRole) candidateMap.set(bestForRole.id, bestForRole);
+  }
+  for (const s of sortedPool) {
+    if (candidateMap.size >= 20) break;
+    candidateMap.set(s.id, s);
+  }
+
+  const candidates = Array.from(candidateMap.values()).sort(
+    (a, b) => (stratScores.get(b.id) ?? 0) - (stratScores.get(a.id) ?? 0)
+  );
+
+  let bestCombo: Stratagem[] | null = null;
+  let bestScore = -Infinity;
+
+  const current: Stratagem[] = [...fixedList];
+  const allowExtraExpendable = allowSecondaryExpendable(request);
+
+  // Backtracking with hard constraint pruning
+  let eagles = current.filter((s) => hasTag(s.tags, 'eagle')).length;
+  let backpacks = current.filter((s) => hasTag(s.tags, 'backpack')).length;
+  let permSupports = current.filter(isPermanentSupport).length;
+  let totalSupports = current.filter(isSupportSlotItem).length;
+  let exosuits = current.filter((s) => hasTag(s.tags, 'exosuit')).length;
+  let emplacements = current.filter((s) => hasTag(s.tags, 'emplacement')).length;
+
+  const maxSupportSlots = allowExtraExpendable ? 2 : 1;
+
+  // Precompute max possible item score for branch bounding
+  const maxItemScore = candidates.reduce(
+    (m, s) => Math.max(m, stratScores.get(s.id) ?? 0),
+    0
+  );
+  const roleBonus = request.playstyle === 'solo_carry' ? 6.0 : 3.0;
+  const maxTotalPossibleRoleBonus = roleBonus * 4;
+
+  const dfs = (startIdx: number, slotsLeft: number) => {
+    if (slotsLeft === 0) {
+      const score = evaluateComboScore(current, stratScores, equipmentTags, request);
+      if (score > bestScore) {
+        bestScore = score;
+        bestCombo = [...current];
+      }
+      return;
+    }
+
+    if (candidates.length - startIdx < slotsLeft) return;
+
+    // Conservative upper bound prune
+    if (bestCombo !== null) {
+      let currentSum = 0;
+      for (const s of current) currentSum += stratScores.get(s.id) ?? 0;
+      const upperBound =
+        currentSum + slotsLeft * maxItemScore + maxTotalPossibleRoleBonus;
+      if (upperBound < bestScore - 0.01) return;
+    }
+
+    for (let i = startIdx; i <= candidates.length - slotsLeft; i += 1) {
+      const s = candidates[i];
+      const addEagle = hasTag(s.tags, 'eagle') ? 1 : 0;
+      const addBackpack = hasTag(s.tags, 'backpack') ? 1 : 0;
+      const addPerm = isPermanentSupport(s) ? 1 : 0;
+      const addSup = isSupportSlotItem(s) ? 1 : 0;
+      const addExo = hasTag(s.tags, 'exosuit') ? 1 : 0;
+      const addEmplacement = hasTag(s.tags, 'emplacement') ? 1 : 0;
+
+      // Enforce hard constraints only on newly added items (so fixed manual overrides still complete)
+      if (eagles + addEagle > 2 && addEagle > 0) continue;
+      if (backpacks + addBackpack > 1 && addBackpack > 0) continue;
+      if (permSupports + addPerm > 1 && addPerm > 0) continue;
+      if (totalSupports + addSup > maxSupportSlots && addSup > 0) continue;
+      if (exosuits + addExo > 1 && addExo > 0) continue;
+      if (emplacements + addEmplacement > 1 && addEmplacement > 0) continue;
+
+      current.push(s);
+      eagles += addEagle;
+      backpacks += addBackpack;
+      permSupports += addPerm;
+      totalSupports += addSup;
+      exosuits += addExo;
+      emplacements += addEmplacement;
+
+      dfs(i + 1, slotsLeft - 1);
+
+      current.pop();
+      eagles -= addEagle;
+      backpacks -= addBackpack;
+      permSupports -= addPerm;
+      totalSupports -= addSup;
+      exosuits -= addExo;
+      emplacements -= addEmplacement;
+    }
+  };
+
+  dfs(0, remainingNeeded);
+
+  if (bestCombo) return bestCombo;
+
+  // Fallback for ultra-small beginner pools where hard constraints can't fill all 4 slots
+  const greedy = [...fixedList];
+  for (const s of sortedPool) {
+    if (greedy.length >= targetCount) break;
+    if (greedy.some((x) => x.id === s.id)) continue;
+    const trial = [...greedy, s];
+    if (isValidStratagemCombo(trial, request)) {
+      greedy.push(s);
+    }
+  }
+  return greedy;
+}
+
+function buildEquipmentUpgradeHint(
+  currentScore: number,
+  lockedPool: WarbondItem[],
+  scoreFn: (item: WarbondItem) => number
+): LoadoutUpgradeHint | null {
+  let best: WarbondItem | null = null;
+  let bestScore = -Infinity;
+  for (const item of lockedPool) {
+    const s = scoreFn(item);
+    if (s > bestScore) {
+      bestScore = s;
+      best = item;
+    }
+  }
+  if (!best || bestScore - currentScore < 0.8) return null;
+  const wb = WARBOND_BY_ID[best.warbondId];
+  return {
+    name: { nameEn: best.nameEn, nameRu: best.nameRu },
+    itemNameRu: best.nameRu,
+    sourceRu: itemSourceRu(best),
+    scoreDelta: round1(bestScore - currentScore),
+    warbondId: best.warbondId,
+    warbondNameEn: wb ? wb.nameEn : best.warbondId,
+    warbondNameRu: wb ? wb.nameRu : best.warbondId,
+    page: best.page,
+  };
+}
+
+function buildStratagemUpgradeHint(
+  currentScore: number,
+  lockedPool: Stratagem[],
+  stratScores: Map<string, number>
+): LoadoutUpgradeHint | null {
+  let best: Stratagem | null = null;
+  let bestScore = -Infinity;
+  for (const s of lockedPool) {
+    const sc = stratScores.get(s.id) ?? 0;
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = s;
+    }
+  }
+  if (!best || bestScore - currentScore < 0.8) return null;
+  const hint: LoadoutUpgradeHint = {
+    name: { nameEn: best.nameEn, nameRu: best.nameRu },
+    itemNameRu: best.nameRu,
+    sourceRu: stratagemSourceRu(best),
+    scoreDelta: round1(bestScore - currentScore),
+  };
+  if (best.warbondId) {
+    const wb = WARBOND_BY_ID[best.warbondId];
+    const linkedItem = best.warbondItemId
+      ? WARBOND_ITEM_BY_ID[best.warbondItemId]
+      : undefined;
+    hint.warbondId = best.warbondId;
+    hint.warbondNameEn = wb ? wb.nameEn : best.warbondId;
+    hint.warbondNameRu = wb ? wb.nameRu : best.warbondId;
+    if (linkedItem?.page) {
+      hint.page = linkedItem.page;
+    }
+  }
+  return hint;
+}
+
+function makeEquipmentSlot(
+  slotKey: LoadoutSlotKey,
+  chosen: WarbondItem | null,
+  unlockedPool: WarbondItem[],
+  lockedPool: WarbondItem[],
+  scoreFn: (item: WarbondItem) => number
+): LoadoutSlotItem | null {
+  if (!chosen) return null;
+  const score = round1(scoreFn(chosen));
+  const alternatives = unlockedPool
+    .filter((i) => i.id !== chosen.id)
+    .map((i) => ({
+      id: i.id,
+      name: { nameEn: i.nameEn, nameRu: i.nameRu },
+      nameRu: i.nameRu,
+      score: round1(scoreFn(i)),
+      ...(i.armorClass ? { armorClass: i.armorClass } : {}),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3);
+
+  return {
+    slotKey,
+    id: chosen.id,
+    name: { nameEn: chosen.nameEn, nameRu: chosen.nameRu },
+    score,
+    ...(chosen.armorClass ? { armorClass: chosen.armorClass } : {}),
+    subtitleRu:
+      chosen.type === 'armor' && chosen.armorPassive
+        ? `${chosen.armorPassive.nameRu} — ${chosen.armorPassive.summaryRu}`
+        : chosen.notesRu,
+    alternatives,
+    upgradeHint: buildEquipmentUpgradeHint(score, lockedPool, scoreFn),
+  };
+}
+
+export function solveLoadout(
+  request: LoadoutRequest,
+  profile: UserProfile,
+  languageMode: LanguageMode = 'en-ru'
+): LoadoutResult {
+  const unlockedItems = getUnlockedItemSet(profile);
+  const unlockedStrats = getUnlockedStratagemSet(profile);
+  const overrides = request.overrides ?? {};
+  const takenBoosters = new Set(request.takenBoosters);
+
+  const unlockedEquipment = FULL_ITEM_POOL.filter((i) => unlockedItems.has(i.id));
+  const lockedEquipment = profile.unlockAll
+    ? []
+    : FULL_ITEM_POOL.filter((i) => !unlockedItems.has(i.id));
+
+  const unlockedStratPool = STRATAGEMS.filter((s) => unlockedStrats.has(s.id));
+  const lockedStratPool = profile.unlockAll
+    ? []
+    : STRATAGEMS.filter((s) => !unlockedStrats.has(s.id));
+
+  const primaries = unlockedEquipment.filter((i) => i.type === 'primary');
+  const secondaries = unlockedEquipment.filter((i) => i.type === 'secondary');
+  const grenades = unlockedEquipment.filter((i) => i.type === 'grenade');
+  const armors = unlockedEquipment.filter((i) => i.type === 'armor');
+  const availableBoosters = unlockedEquipment.filter(
+    (i) => i.type === 'booster' && (!takenBoosters.has(i.id) || i.id === overrides.booster)
+  );
+
+  const pickItem = (
+    pool: WarbondItem[],
+    overrideId: string | undefined,
+    scoreFn: (item: WarbondItem) => number
+  ): WarbondItem | null => {
+    if (overrideId) {
+      const forced = pool.find((i) => i.id === overrideId);
+      if (forced) return forced;
+    }
+    if (pool.length === 0) return null;
+    return [...pool].sort((a, b) => scoreFn(b) - scoreFn(a))[0];
+  };
+
+  // Step 1: Primary
+  const primaryScoreFn = (item: WarbondItem) => scoreItemBase(item, request);
+  const primary = pickItem(primaries, overrides.primary, primaryScoreFn);
+  const explosivePrimary = hasTag(primary?.tags, 'explosive_primary');
+
+  // Step 2: Secondary (aware of explosivePrimary safety rule)
+  const secondaryScoreFn = (item: WarbondItem) =>
+    scoreItemBase(item, request, { explosivePrimary });
+  const secondary = pickItem(secondaries, overrides.secondary, secondaryScoreFn);
+
+  // Step 3: Grenade
+  const grenadeScoreFn = (item: WarbondItem) => scoreItemBase(item, request);
+  const grenade = pickItem(grenades, overrides.grenade, grenadeScoreFn);
+
+  // Step 4: Armor (aware of explosivePrimary blast resistance bonus)
+  const armorScoreFn = (item: WarbondItem) =>
+    scoreItemBase(item, request, { explosivePrimary });
+  const armor = pickItem(armors, overrides.armor, armorScoreFn);
+
+  // Step 5: Booster (excluding takenBoosters)
+  const boosterScoreFn = (item: WarbondItem) => scoreItemBase(item, request);
+  const booster = pickItem(availableBoosters, overrides.booster, boosterScoreFn);
+
+  // Step 6: Stratagems with hard constraints & synergies
+  const hasPocketAt =
+    Boolean(grenade && AT_POCKET_GRENADES.has(grenade.id)) ||
+    Boolean(secondary && AT_POCKET_SECONDARIES.has(secondary.id));
+
+  const stratScores = new Map<string, number>();
+  for (const s of STRATAGEMS) {
+    stratScores.set(
+      s.id,
+      scoreStratagem(s, request, profile, { explosivePrimary, hasPocketAt })
+    );
+  }
+
+  const fixedBySlot: Partial<Record<LoadoutSlotKey, Stratagem>> = {};
+  for (const key of STRATAGEM_SLOT_KEYS) {
+    const ovId = overrides[key];
+    if (!ovId) continue;
+    const found = unlockedStratPool.find((s) => s.id === ovId);
+    if (found) fixedBySlot[key] = found;
+  }
+
+  const equipmentTags = new Set<RoleTag>();
+  for (const item of [primary, secondary, grenade, armor]) {
+    if (!item?.tags) continue;
+    for (const t of item.tags) equipmentTags.add(t);
+  }
+
+  const chosenStrats = pickOptimalStratagemCombo(
+    unlockedStratPool,
+    stratScores,
+    equipmentTags,
+    request,
+    fixedBySlot
+  );
+
+  // Preserve exact slot assignment for manually overridden stratagem slots
+  const assignedStrats: Array<Stratagem | null> = [null, null, null, null];
+  const placedIds = new Set<string>();
+  STRATAGEM_SLOT_KEYS.forEach((key, idx) => {
+    const fixed = fixedBySlot[key];
+    if (fixed && !placedIds.has(fixed.id)) {
+      assignedStrats[idx] = fixed;
+      placedIds.add(fixed.id);
+    }
+  });
+  const remainingChosen = chosenStrats.filter((s) => !placedIds.has(s.id));
+  let rIdx = 0;
+  for (let i = 0; i < 4; i += 1) {
+    if (!assignedStrats[i] && rIdx < remainingChosen.length) {
+      assignedStrats[i] = remainingChosen[rIdx];
+      rIdx += 1;
+    }
+  }
+
+  const slots: Record<LoadoutSlotKey, LoadoutSlotItem | null> = {
+    primary: makeEquipmentSlot(
+      'primary',
+      primary,
+      primaries,
+      lockedEquipment.filter((i) => i.type === 'primary'),
+      primaryScoreFn
+    ),
+    secondary: makeEquipmentSlot(
+      'secondary',
+      secondary,
+      secondaries,
+      lockedEquipment.filter((i) => i.type === 'secondary'),
+      secondaryScoreFn
+    ),
+    grenade: makeEquipmentSlot(
+      'grenade',
+      grenade,
+      grenades,
+      lockedEquipment.filter((i) => i.type === 'grenade'),
+      grenadeScoreFn
+    ),
+    armor: makeEquipmentSlot(
+      'armor',
+      armor,
+      armors,
+      lockedEquipment.filter((i) => i.type === 'armor'),
+      armorScoreFn
+    ),
+    booster: makeEquipmentSlot(
+      'booster',
+      booster,
+      availableBoosters,
+      lockedEquipment.filter((i) => i.type === 'booster' && !takenBoosters.has(i.id)),
+      boosterScoreFn
+    ),
+    stratagem1: null,
+    stratagem2: null,
+    stratagem3: null,
+    stratagem4: null,
+  };
+
+  const finalStratList = assignedStrats.filter((s): s is Stratagem => s !== null);
+
+  STRATAGEM_SLOT_KEYS.forEach((slotKey, idx) => {
+    const chosen = assignedStrats[idx];
+    if (!chosen) {
+      slots[slotKey] = null;
+      return;
+    }
+    const others = assignedStrats.filter(
+      (s, j): s is Stratagem => s !== null && j !== idx
+    );
+    const otherIds = new Set(others.map((s) => s.id));
+    const currentScore = round1(stratScores.get(chosen.id) ?? 0);
+
+    const alternatives = unlockedStratPool
+      .filter((s) => s.id !== chosen.id && !otherIds.has(s.id))
+      .filter((s) => isValidStratagemCombo([...others, s], request))
+      .map((s) => ({
+        id: s.id,
+        name: { nameEn: s.nameEn, nameRu: s.nameRu },
+        nameRu: s.nameRu,
+        score: round1(stratScores.get(s.id) ?? 0),
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+
+    slots[slotKey] = {
+      slotKey,
+      id: chosen.id,
+      name: { nameEn: chosen.nameEn, nameRu: chosen.nameRu },
+      score: currentScore,
+      subtitleRu: chosen.notesRu,
+      alternatives,
+      upgradeHint: buildStratagemUpgradeHint(currentScore, lockedStratPool, stratScores),
+    };
+  });
+
+  const coverage = computeCoverage(
+    [primary, secondary, grenade, armor],
+    finalStratList,
+    request.faction
+  );
+
+  // Synergy notes & warnings
+  const synergyNotesRu: string[] = [];
+  const warningsRu: string[] = [];
+  const isRuOnly = languageMode === 'ru';
+
+  const hangarTier = getShipTier(profile, 'hangar');
+  if (hangarTier >= 3) {
+    if (finalStratList.some((s) => s.id === 'eagle-500kg-bomb')) {
+      synergyNotesRu.push(
+        isRuOnly
+          ? 'Ангар T3 открыт: Бомба Орла 500 кг без штрафа и с 2 зарядами до перезарядки.'
+          : 'Ангар T3 открыт: Eagle 500kg без штрафа и с 2 зарядами до перезарядки.'
+      );
+    }
+  } else if (unlockedStrats.has('eagle-500kg-bomb')) {
+    synergyNotesRu.push(
+      isRuOnly
+        ? 'Ангар T3 не открыт: на Бомбу Орла 500 кг действует штраф в пользу Авиаудара Орла / Обстрела «Орла».'
+        : 'Ангар T3 не открыт: на Eagle 500kg действует штраф в пользу Airstrike / Strafing Run.'
+    );
+  }
+
+  if (explosivePrimary) {
+    synergyNotesRu.push(
+      'Взрывное основное оружие: приоритет безопасного ближнего боя в пистолете и поддержке.'
+    );
+  }
+
+  const hasSupportOrDrone = finalStratList.some(
+    (s) => isSupportSlotItem(s) || hasTag(s.tags, 'backpack')
+  );
+  if (hasPocketAt && hasSupportOrDrone) {
+    const pocketItem =
+      grenade && AT_POCKET_GRENADES.has(grenade.id) ? grenade : secondary;
+    const label = pocketItem
+      ? isRuOnly
+        ? pocketItem.nameRu
+        : pocketItem.nameEn
+      : 'АТ-слот';
+    synergyNotesRu.push(
+      `Синергия с ${label}: карманный анти-танк позволяет брать пулемёт, огнемёт или дрона в поддержку.`
+    );
+  }
+
+  if (finalStratList.filter((s) => hasTag(s.tags, 'eagle')).length === 2) {
+    warningsRu.push(
+      isRuOnly
+        ? 'В билде 2 стратагемы Орла — следите за общим таймером перезарядки Орла.'
+        : 'В билде 2 стратагемы Орла — следите за общим таймером Eagle Rearm.'
+    );
+  }
+
+  // Check hard constraint conflicts caused by manual overrides
+  if (!isValidStratagemCombo(finalStratList, request)) {
+    warningsRu.push(
+      'Ручная замена нарушает одно из жёстких ограничений (рюкзак, постоянное оружие поддержки, обитаемая установка, мех или лимит Орлов).'
+    );
+  }
+
+  if (!booster) {
+    warningsRu.push(
+      isRuOnly
+        ? 'Все открытые бустеры отмечены как занятые командой — откройте новый бустер в Инвентаре.'
+        : 'Все открытые бустеры отмечены как занятые командой — откройте новый бустер в Armory.'
+    );
+  }
+
+  const missingRoles: string[] = [];
+  if (coverage.chaff === 0) missingRoles.push('Мелочь');
+  if (coverage.medPen === 0) missingRoles.push('Средняя броня');
+  if (coverage.antiTank === 0) missingRoles.push('Анти-танк');
+  if (coverage.spawner === 0) missingRoles.push('Спавнеры');
+  if (missingRoles.length > 0) {
+    warningsRu.push(
+      isRuOnly
+        ? `В текущем пуле не закрыты роли: ${missingRoles.join(', ')}. Откройте недостающие стратагемы или оружие в Инвентаре.`
+        : `В текущем пуле не закрыты роли: ${missingRoles.join(', ')}. Откройте недостающие стратагемы или оружие в ARMORY.`
+    );
+  }
+
+  return {
+    request,
+    slots,
+    coverage,
+    synergyNotesRu,
+    warningsRu,
+  };
+}
+
+export function formatLoadoutForClipboard(
+  result: LoadoutResult,
+  languageMode: LanguageMode = 'en-ru'
+): string {
+  const factionRu = FACTION_META[result.request.faction].nameRu;
+  const missionRu = MISSION_LABEL_RU[result.request.missionType];
+  const styleRu = PLAYSTYLE_LABEL_RU[result.request.playstyle];
+  const gapRu = PARTY_GAP_LABEL_RU[result.request.partyGap];
+
+  const slotLabel = (slot: LoadoutSlotItem | null): string => {
+    if (!slot) return '—';
+    if (languageMode === 'ru') return slot.name.nameRu;
+    if (languageMode === 'en') return slot.name.nameEn;
+    return `${slot.name.nameEn} (${slot.name.nameRu})`;
+  };
+
+  const stratLines = STRATAGEM_SLOT_KEYS.map((key, idx) => {
+    const slot = result.slots[key];
+    return `${idx + 1}. ${slotLabel(slot)}`;
+  });
+
+  return [
+    `[HD2 Билд] ${factionRu} | ${missionRu}`,
+    `Стиль: ${styleRu} | Фокус пати: ${gapRu}`,
+    '',
+    `Основное: ${slotLabel(result.slots.primary)}`,
+    `Доп.: ${slotLabel(result.slots.secondary)}`,
+    `Граната: ${slotLabel(result.slots.grenade)}`,
+    `Броня: ${slotLabel(result.slots.armor)}`,
+    `Бустер: ${slotLabel(result.slots.booster)}`,
+    '',
+    'Стратагемы:',
+    ...stratLines,
+    '',
+    `Покрытие: Мелочь ${result.coverage.chaff}% · Сред. броня ${result.coverage.medPen}% · Анти-танк ${result.coverage.antiTank}% · Спавнеры ${result.coverage.spawner}%`,
+  ].join('\n');
+}

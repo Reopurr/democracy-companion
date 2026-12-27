@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { RESOURCE_LIMITS, SAMPLE_HUD_OCR_TEXT } from '../../data/constants';
+import { createSandboxPreset } from '../../store/profileStorage';
+import { parseHudOcr } from '../hudOcrParser';
+
+describe('hudOcrParser & medals cap 350', () => {
+  it('uses updated medals cap of 350 while keeping rareSamples cap at 250', () => {
+    assert.equal(RESOURCE_LIMITS.medals.cap, 350);
+    assert.equal(RESOURCE_LIMITS.medals.max, 350);
+    assert.equal(RESOURCE_LIMITS.rareSamples.cap, 250);
+
+    const sandbox = createSandboxPreset();
+    assert.equal(sandbox.resources.medals, 350);
+    assert.equal(sandbox.resources.rareSamples, 250);
+  });
+
+  it('parses the exact real raw Helldivers 2 HUD OCR block (Ship Management / Esc)', () => {
+    const raw = `30,980
+940
+
+R
+
+83
+/ 350
+
+36
+
+177
+
+27
+
+Level 23`;
+
+    assert.equal(SAMPLE_HUD_OCR_TEXT, raw);
+
+    const res = parseHudOcr(raw);
+    assert.deepEqual(res.values, {
+      level: 23,
+      requisition: 30980,
+      superCredits: 940,
+      medals: 83,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+    });
+    assert.equal(res.warnings.length, 0);
+  });
+
+  it('parses Warbonds screen raw OCR (SC + Medals only)', () => {
+    const raw = `940
+
+83
+/ 350`;
+
+    const res = parseHudOcr(raw);
+    assert.deepEqual(res.values, {
+      superCredits: 940,
+      medals: 83,
+    });
+    assert.equal(res.warnings.length, 0);
+  });
+
+  it('handles wide captures matching references/hudOcrParser1-3 (FPS counter, SUPER CREDITS tab, /350 without space, Ends in timer)', () => {
+    // Matches references/hudOcrParser2.png
+    const warbondsWide = `222 FPS
+Q WARBONDS SUPERSTORE SUPER CREDITS E
+940
+83
+/350`;
+    const wbRes = parseHudOcr(warbondsWide);
+    assert.deepEqual(wbRes.values, {
+      superCredits: 940,
+      medals: 83,
+    });
+    assert.equal(wbRes.warnings.length, 0);
+
+    // Matches references/hudOcrParser1.png and hudOcrParser3.png
+    const shipWide = `240 FPS
+30,980
+940
+
+R
+
+83
+/ 350
+
+36
+
+177
+
+27
+
+Level 23
+Ends in: 3D 17H`;
+    const shipRes = parseHudOcr(shipWide);
+    assert.deepEqual(shipRes.values, {
+      level: 23,
+      requisition: 30980,
+      superCredits: 940,
+      medals: 83,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+    });
+    assert.equal(shipRes.warnings.length, 0);
+  });
+
+  it('parses row-merged OCR variants (2-line and 1-line with /)', () => {
+    const twoLine = `30,980 R 83 Level 23
+940 / 350 36 177 27`;
+    assert.deepEqual(parseHudOcr(twoLine).values, {
+      level: 23,
+      requisition: 30980,
+      medals: 83,
+      superCredits: 940,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+    });
+
+    const twoLineLowSc = `30,980 R 83 Level 23
+200 / 350 36 177 27`;
+    assert.deepEqual(parseHudOcr(twoLineLowSc).values, {
+      level: 23,
+      requisition: 30980,
+      medals: 83,
+      superCredits: 200,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+    });
+
+    const oneLine = '30,980 R 83 Level 23 / 940 / 350 36 177 27';
+    assert.deepEqual(parseHudOcr(oneLine).values, {
+      level: 23,
+      requisition: 30980,
+      medals: 83,
+      superCredits: 940,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+    });
+  });
+
+  it('ignores XP fractions like 2,044 / 2,500 and still supports legacy / 250 anchor', () => {
+    const rawWithXp = `30,980
+940
+
+R
+
+83
+/ 350
+
+36
+
+177
+
+27
+
+Level 23
+2,044 / 2,500`;
+
+    assert.deepEqual(parseHudOcr(rawWithXp).values, {
+      level: 23,
+      requisition: 30980,
+      superCredits: 940,
+      medals: 83,
+      commonSamples: 36,
+      rareSamples: 177,
+      superSamples: 27,
+    });
+
+    const legacyAnchor = `12,400
+550
+120 / 250
+45
+12
+3`;
+    assert.deepEqual(parseHudOcr(legacyAnchor).values, {
+      requisition: 12400,
+      superCredits: 550,
+      medals: 120,
+      commonSamples: 45,
+      rareSamples: 12,
+      superSamples: 3,
+    });
+  });
+
+  it('parses labeled EN text with caps and OCR typos', () => {
+    const raw = `Level 42
+Requisition 44,2OO / 50,000
+Medals 318 / 35O
+Super Credits 89O
+Common Samples 435 / 500
+Rare Samples l8O / 250
+Super Samples 88 / l00`;
+
+    const res = parseHudOcr(raw);
+    assert.deepEqual(res.values, {
+      level: 42,
+      requisition: 44200,
+      medals: 318,
+      superCredits: 890,
+      commonSamples: 435,
+      rareSamples: 180,
+      superSamples: 88,
+    });
+    assert.equal(res.warnings.length, 0);
+  });
+
+  it('parses single-line paste containing multiple / cap values', () => {
+    const raw = 'Common 320 / 500  Rare 140 / 250  Super 42 / 100';
+    const res = parseHudOcr(raw);
+    assert.deepEqual(res.values, {
+      commonSamples: 320,
+      rareSamples: 140,
+      superSamples: 42,
+    });
+  });
+
+  it('parses Russian labels and clamps values to resource caps', () => {
+    const raw = `Уровень 200
+Реквизиция 65000
+Медали 400
+Суперкредиты 1250
+Зелёные 550
+Оранжевые 280
+Розовые 120`;
+
+    const res = parseHudOcr(raw);
+    assert.deepEqual(res.values, {
+      level: 150,
+      requisition: 50000,
+      medals: 350,
+      superCredits: 1250,
+      commonSamples: 500,
+      rareSamples: 250,
+      superSamples: 100,
+    });
+  });
+
+  it('falls back to cap ratios and positional numbers for unlabeled dumps', () => {
+    const ratios = parseHudOcr('38500/50000 310/350 440/500 185/250 88/100');
+    assert.deepEqual(ratios.values, {
+      requisition: 38500,
+      medals: 310,
+      commonSamples: 440,
+      rareSamples: 185,
+      superSamples: 88,
+    });
+
+    const positional = parseHudOcr('120\n45\n12');
+    assert.deepEqual(positional.values, {
+      commonSamples: 120,
+      rareSamples: 45,
+      superSamples: 12,
+    });
+    assert.equal(positional.warnings.length, 1);
+  });
+});

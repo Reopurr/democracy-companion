@@ -1,0 +1,28 @@
+{
+  "name": "super-destroyer-tactical-companion",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import ./scripts/ts-test-loader.mjs --test src/engine/__tests__/lobbyParser.test.ts src/engine/__tests__/lobbyAnalyzer.test.ts src/data/__tests__/armoryData.test.ts src/engine/__tests__/loadoutSolver.test.ts src/engine/__tests__/progressionAdvisor.test.ts src/engine/__tests__/hudOcrParser.test.ts src/engine/__tests__/secretGate.test.ts"
+  },
+  "dependencies": {
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.14",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.14",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}
