@@ -290,14 +290,21 @@ export function HudOcrModal({ open, onClose }: HudOcrModalProps) {
             const rawNext = currentVal + delta;
             const nextVal = clampResourceValue(key, rawNext);
             const capped = nextVal < rawNext;
+            const suspiciousSuper = key === 'superSamples' && delta > 12;
             return (
               <div
                 key={key}
-                className="grid grid-cols-[1fr_100px_130px] items-center px-3 py-1.5 text-[12px]"
+                className={`grid grid-cols-[1fr_100px_130px] items-center px-3 py-1.5 text-[12px] ${
+                  suspiciousSuper ? 'bg-[#1D170E]' : ''
+                }`}
               >
-                <span className="text-[#E6EDF3]">
+                <span className={suspiciousSuper ? 'text-[#FCD34D]' : 'text-[#E6EDF3]'}>
                   {meta.labelRu}{' '}
-                  <span className="font-mono text-[11px] text-[#22C55E]">
+                  <span
+                    className={`font-mono text-[11px] ${
+                      suspiciousSuper ? 'text-[#F59E0B] font-bold' : 'text-[#22C55E]'
+                    }`}
+                  >
                     +{formatResourceValue(key, delta)}
                   </span>
                 </span>
@@ -536,25 +543,44 @@ export function HudOcrModal({ open, onClose }: HudOcrModalProps) {
                     </div>
                   )}
 
+                  {payoutDeltas.superSamples > 12 && (
+                    <div className="flex items-center gap-2 border-l-2 border-[#F59E0B] bg-[#1D170E] px-3 py-2 text-[12px] text-[#FCD34D]">
+                      <AlertTriangle className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                      <span>Слишком много супер-образцов — проверь сдвиг</span>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                    {LOOT_FIELDS.map(({ key, shortLabel, accentClass }) => (
-                      <label key={key} className="flex flex-col gap-1">
-                        <span className={`text-[11px] font-mono font-bold ${accentClass}`}>
-                          {shortLabel}
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={payoutDeltas[key] || ''}
-                          placeholder="0"
-                          onChange={(e) => {
-                            const val = parseNonNegInt(e.target.value);
-                            setPayoutDeltas((prev) => ({ ...prev, [key]: val }));
-                          }}
-                          className="w-full bg-[#0B0E11] border border-[#374659] focus:border-[#22C55E] px-2 py-1.5 font-mono tabular-nums text-[13px] text-[#E6EDF3] text-right outline-none"
-                        />
-                      </label>
-                    ))}
+                    {LOOT_FIELDS.map(({ key, shortLabel, accentClass }) => {
+                      const isSuspiciousSuper =
+                        key === 'superSamples' && payoutDeltas.superSamples > 12;
+                      return (
+                        <label key={key} className="flex flex-col gap-1">
+                          <span
+                            className={`text-[11px] font-mono font-bold ${
+                              isSuspiciousSuper ? 'text-[#FCD34D]' : accentClass
+                            }`}
+                          >
+                            {shortLabel}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={payoutDeltas[key] || ''}
+                            placeholder="0"
+                            onChange={(e) => {
+                              const val = parseNonNegInt(e.target.value);
+                              setPayoutDeltas((prev) => ({ ...prev, [key]: val }));
+                            }}
+                            className={`w-full border px-2 py-1.5 font-mono tabular-nums text-[13px] text-right outline-none ${
+                              isSuspiciousSuper
+                                ? 'bg-[#1D170E] border-[#F59E0B] focus:border-[#FFE800] text-[#FDE047]'
+                                : 'bg-[#0B0E11] border-[#374659] focus:border-[#22C55E] text-[#E6EDF3]'
+                            }`}
+                          />
+                        </label>
+                      );
+                    })}
                   </div>
 
                   {renderDeltaPreview(payoutDeltas, payoutLevelUp)}

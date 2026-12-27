@@ -518,4 +518,71 @@ CURRENCY
     assert.equal(res.xp, 1840);
     assert.equal(res.warnings.length, 0);
   });
+
+  it('recovers from real broken Windows OCR SQUAD PAYOUT dump (escaped D 34, icon-twin 1 31, escaped : 5, glued Ö7, duplicate XP)', () => {
+    const brokenDump = `D 34
+SQUAD PAYOUT
+SAMPLES
+1 31
+CURRENCY
+R 2850
+: 5
+Ö7
+XP
+XP
+780`;
+
+    assert.equal(detectOcrMode(brokenDump), 'payout');
+    const res = parseSquadPayoutOcr(brokenDump);
+    assert.deepEqual(res.deltas, {
+      requisition: 2850,
+      medals: 7,
+      commonSamples: 34,
+      rareSamples: 31,
+      superSamples: 5,
+    });
+    assert.equal(res.xp, 780);
+    assert.equal(res.samplesAmbiguous, false);
+    assert.equal(res.warnings.length, 0);
+  });
+
+  it('extracts glued icon prefixes (©7, O7, ®12) and pre-header 0/O candidates, and maps 2 samples to common+rare', () => {
+    const gluedDump = `0 18
+SQUAD PAYOUT
+SAMPLES
+©9
+CURRENCY
+R 4200
+:: 3
+®12
+XP
+910`;
+    const res = parseSquadPayoutOcr(gluedDump);
+    assert.deepEqual(res.deltas, {
+      requisition: 4200,
+      medals: 12,
+      commonSamples: 18,
+      rareSamples: 9,
+      superSamples: 3,
+    });
+    assert.equal(res.xp, 910);
+    assert.equal(res.samplesAmbiguous, false);
+
+    const twoSamplesGluedMedal = `SQUAD PAYOUT
+SAMPLES
+14
+6
+CURRENCY
+R 3100
+O7`;
+    const res2 = parseSquadPayoutOcr(twoSamplesGluedMedal);
+    assert.deepEqual(res2.deltas, {
+      requisition: 3100,
+      medals: 7,
+      commonSamples: 14,
+      rareSamples: 6,
+      superSamples: 0,
+    });
+    assert.equal(res2.samplesAmbiguous, true);
+  });
 });

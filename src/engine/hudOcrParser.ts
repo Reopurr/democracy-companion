@@ -487,11 +487,16 @@ export function parseHudOcr(input: string): HudOcrParseResult {
 const PAYOUT_HEADER_REGEX =
   /(?:squad\s+payout|\bsamples\b|\bcurrency\b|(?<![А-Яа-яЁё])(?:образц[ыа]|валют[аы]|наград[аы]|выплат[аы]|опыт)(?![А-Яа-яЁё]))/i;
 
+const PAYOUT_TITLE_REGEX = /(?:squad\s+payout|выплат[аы]\s+отряду)/i;
+
 const PAYOUT_SECTION_REGEX =
   /(?<![A-Za-zА-Яа-яЁё])(samples|образц[ыа]|currency|валют[аы]|xp|опыт)(?![A-Za-zА-Яа-яЁё])\s*[:\-]?/gi;
 
 const PAYOUT_FALLBACK_CURRENCY_HEADER_REGEX =
   /(?<![A-Za-zА-Яа-яЁё])(?:наград[аы]|выплат[аы])(?![A-Za-zА-Яа-яЁё])\s*[:\-]?/gi;
+
+const GLUED_ICON_NUMBER_REGEX = /(^|\s)[^\d\s]{1,2}(\d{1,5})(?=\s|$|[,;])/g;
+const PRE_HEADER_COMMON_LINE_REGEX = /^(?:0|[^\d\s]{1,2})\s+(\d{1,2})$/;
 
 export function detectOcrMode(rawText: string): OcrMode {
   if (!rawText.trim()) return 'hud';
@@ -509,12 +514,20 @@ export function detectOcrMode(rawText: string): OcrMode {
   return 'hud';
 }
 
-function extractPayoutNumbers(segment: string, allowThousands: boolean): number[] {
+function extractPayoutNumbers(
+  segment: string,
+  allowThousands: boolean,
+  allowGluedIconPrefix = false
+): number[] {
   let cleaned = segment
     .replace(/(?<![A-Za-zА-Яа-яЁё])[RР](?![A-Za-zА-Яа-яЁё])/g, ' ')
     .replace(/(?<![A-Za-zА-Яа-яЁё])[RР](?=[0-9OoОоlI|Ss])/g, ' ')
     .replace(/(?<=[0-9OoОоlI|Ss])[RР](?![A-Za-zА-Яа-яЁё0-9])/g, ' ')
     .replace(/\+(?=[0-9OoОоlI|Ss])/g, ' ');
+
+  if (allowGluedIconPrefix) {
+    cleaned = cleaned.replace(GLUED_ICON_NUMBER_REGEX, '$1$2');
+  }
 
   const pattern = allowThousands
     ? new RegExp(
@@ -532,6 +545,92 @@ function extractPayoutNumbers(segment: string, allowThousands: boolean): number[
     }
   }
   return nums;
+}
+
+interface CurrencyEntry {
+  value: number;
+  hasRPrefix: boolean;
+  hasDotColonPrefix: boolean;
+  hasGluedIconPrefix: boolean;
+}
+
+const CURRENCY_ENTRY_REGEX = new RegExp(
+  // Branch 1: thousands-formatted number with optional spaced R/Р or :/. prefix
+  `(?:(?<=^|\\s)([RР]|[:.]{1,2})[ \\t]+)?(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}{1,3}(?:[,\\.\\u00A0\\u202F]${DIGIT_CHAR}{3})+|${DIGIT_CHAR}{1,3}[ \\t]${DIGIT_CHAR}{3}(?!${DIGIT_CHAR}))(?![A-Za-zА-Яа-яЁё0-9])` +
+    `|` +
+    // Branch 2: 1-2 glued non-digit icon chars immediately before 1-5 digits (e.g. Ö7, ©7, O7, ®12, R2850, :5)
+    `(?:^|(?<=\\s))([^\\d\\s]{1,2})(\\d{1,5})(?=\\s|$|[,;])` +
+    `|` +
+    // Branch 3: standalone number with optional spaced R/Р or :/. prefix (e.g. R 2850, : 5, 10)
+    `(?:(?<=^|\\s)([RР]|[:.]{1,2})[ \\t]+)?(?<![A-Za-zА-Яа-яЁё0-9])(${DIGIT_CHAR}+)(?![A-Za-zА-Яа-яЁё0-9])`,
+  'g'
+);
+
+function extractCurrencyEntries(segment: string): CurrencyEntry[] {
+  const cleaned = segment
+    .replace(/(?<=[0-9OoОоlI|Ss])[RР](?![A-Za-zА-Яа-яЁё0-9])/g, ' ')
+    .replace(/\+(?=[0-9OoОоlI|Ss])/g, ' ');
+
+  const entries: CurrencyEntry[] = [];
+  CURRENCY_ENTRY_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CURRENCY_ENTRY_REGEX.exec(cleaned)) !== null) {
+    if (match[2] !== undefined) {
+      const value = fixNumericToken(match[2]);
+      if (value !== null) {
+        const prefix = match[1] ?? '';
+        entries.push({
+          value,
+          hasRPrefix: /^[RР]$/i.test(prefix),
+          hasDotColonPrefix: /^[:.]{1,2}$/.test(prefix),
+          hasGluedIconPrefix: false,
+        });
+      }
+    } else if (match[4] !== undefined) {
+      const value = Number.parseInt(match[4], 10);
+      if (Number.isFinite(value)) {
+        const glued = match[3] ?? '';
+        const isR = /^[RР]$/i.test(glued);
+        const isDotColon = /^[:.]{1,2}$/.test(glued);
+        entries.push({
+          value,
+          hasRPrefix: isR,
+          hasDotColonPrefix: isDotColon,
+          hasGluedIconPrefix: !isR && !isDotColon,
+        });
+      }
+    } else if (match[6] !== undefined) {
+      const value = fixNumericToken(match[6]);
+      if (value !== null) {
+        const prefix = match[5] ?? '';
+        entries.push({
+          value,
+          hasRPrefix: /^[RР]$/i.test(prefix),
+          hasDotColonPrefix: /^[:.]{1,2}$/.test(prefix),
+          hasGluedIconPrefix: false,
+        });
+      }
+    }
+  }
+  return entries;
+}
+
+function extractPreHeaderCommonCandidate(preHeaderSlice: string): number | undefined {
+  const lines = preHeaderSlice
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const m = PRE_HEADER_COMMON_LINE_REGEX.exec(lines[i]);
+    if (m?.[1]) {
+      const val = Number.parseInt(m[1], 10);
+      if (Number.isFinite(val) && val >= 1 && val <= 99) {
+        return val;
+      }
+    }
+  }
+  return undefined;
 }
 
 function classifyPayoutSection(header: string): 'samples' | 'currency' | 'xp' {
@@ -573,8 +672,13 @@ export function parseSquadPayoutOcr(rawText: string): SquadPayoutParseResult {
   for (let i = 0; i < headers.length; i += 1) {
     const current = headers[i];
     const nextStart = headers[i + 1]?.headerStart ?? working.length;
-    if (!sectionText.has(current.kind)) {
-      sectionText.set(current.kind, working.slice(current.contentStart, nextStart));
+    const slice = working.slice(current.contentStart, nextStart);
+    const existing = sectionText.get(current.kind);
+    if (existing === undefined) {
+      sectionText.set(current.kind, slice);
+    } else {
+      // Concatenate repeated headers of the same section (e.g. "XP \n XP \n 780")
+      sectionText.set(current.kind, `${existing}\n${slice}`);
     }
   }
 
@@ -587,43 +691,123 @@ export function parseSquadPayoutOcr(rawText: string): SquadPayoutParseResult {
       const nextHeader = headers.find((h) => h.headerStart >= start);
       const end = nextHeader ? nextHeader.headerStart : working.length;
       const slice = working.slice(start, end);
-      if (extractPayoutNumbers(slice, true).length > 0) {
+      if (extractPayoutNumbers(slice, true, true).length > 0) {
         sectionText.set('currency', slice);
         break;
       }
     }
   }
 
+  // Check for an escaped common-samples line above SQUAD PAYOUT / SAMPLES (e.g. "D 34", "O 34", "0 34")
+  const titleMatch = PAYOUT_TITLE_REGEX.exec(working);
+  const earliestHeaderStart = Math.min(
+    titleMatch?.index ?? working.length,
+    headers[0]?.headerStart ?? working.length
+  );
+  const preHeaderCommonCandidate =
+    earliestHeaderStart > 0
+      ? extractPreHeaderCommonCandidate(working.slice(0, earliestHeaderStart))
+      : undefined;
+
+  // Parse CURRENCY first so any escaped super-samples entry (e.g. ": 5") is available for SAMPLES
+  let currencySuperCandidate: number | undefined;
+  const currencySlice = sectionText.get('currency');
+  if (currencySlice !== undefined) {
+    const entries = extractCurrencyEntries(currencySlice);
+    if (entries.length >= 3) {
+      // First entry (large / after R) is requisition; among the remaining entries,
+      // extract an escaped super-sample (prefixed with : / . / :: or middle <= 15) and medals.
+      deltas.requisition = entries[0].value;
+      const rest = entries.slice(1);
+      const superIdx = rest.findIndex((entry) => entry.hasDotColonPrefix);
+      if (superIdx !== -1) {
+        currencySuperCandidate = rest[superIdx].value;
+        const medalEntry = rest.find((_, idx) => idx !== superIdx);
+        if (medalEntry) {
+          deltas.medals = medalEntry.value;
+        }
+      } else {
+        const middle = rest[0];
+        const last = rest[rest.length - 1];
+        if (middle.value <= 15) {
+          currencySuperCandidate = middle.value;
+          deltas.medals = last.value;
+        } else if (last.hasGluedIconPrefix) {
+          deltas.medals = last.value;
+        } else {
+          deltas.medals = middle.value;
+        }
+      }
+    } else if (entries.length === 2) {
+      deltas.requisition = entries[0].value;
+      deltas.medals = entries[1].value;
+    } else if (entries.length === 1) {
+      deltas.requisition = entries[0].value;
+    }
+  }
+
   const samplesSlice = sectionText.get('samples');
   if (samplesSlice !== undefined) {
-    const nums = extractPayoutNumbers(samplesSlice, false);
+    let nums = extractPayoutNumbers(samplesSlice, false, true);
+
     if (nums.length >= 3) {
       deltas.commonSamples = nums[0];
       deltas.rareSamples = nums[1];
       deltas.superSamples = nums[2];
       samplesAmbiguous = false;
-    } else if (nums.length === 2) {
-      deltas.commonSamples = nums[0];
-      deltas.rareSamples = nums[1];
-      deltas.superSamples = 0;
-      samplesAmbiguous = true;
-    } else if (nums.length === 1) {
-      deltas.commonSamples = nums[0];
-      deltas.rareSamples = 0;
-      deltas.superSamples = 0;
-      samplesAmbiguous = true;
-    }
-  }
+    } else {
+      // Drop leading junk icon-twin "1" (e.g. "1 31") when commonSamples was already recovered above SQUAD PAYOUT
+      if (
+        preHeaderCommonCandidate !== undefined &&
+        nums.length === 2 &&
+        nums[0] === 1 &&
+        (currencySuperCandidate !== undefined || nums[1] > 12)
+      ) {
+        nums = [nums[1]];
+      }
 
-  const currencySlice = sectionText.get('currency');
-  if (currencySlice !== undefined) {
-    const nums = extractPayoutNumbers(currencySlice, true);
-    if (nums.length >= 1) {
-      deltas.requisition = nums[0];
+      if (preHeaderCommonCandidate !== undefined) {
+        if (nums.length === 2) {
+          deltas.commonSamples = preHeaderCommonCandidate;
+          deltas.rareSamples = nums[0];
+          deltas.superSamples = nums[1];
+          samplesAmbiguous = false;
+        } else if (nums.length === 1) {
+          deltas.commonSamples = preHeaderCommonCandidate;
+          deltas.rareSamples = nums[0];
+          deltas.superSamples = currencySuperCandidate ?? 0;
+          samplesAmbiguous = currencySuperCandidate === undefined;
+        } else {
+          deltas.commonSamples = preHeaderCommonCandidate;
+          deltas.rareSamples = 0;
+          deltas.superSamples = currencySuperCandidate ?? 0;
+          samplesAmbiguous = true;
+        }
+      } else if (nums.length === 2) {
+        deltas.commonSamples = nums[0];
+        deltas.rareSamples = nums[1];
+        deltas.superSamples = currencySuperCandidate ?? 0;
+        samplesAmbiguous = currencySuperCandidate === undefined;
+      } else if (nums.length === 1) {
+        deltas.commonSamples = nums[0];
+        deltas.rareSamples = 0;
+        deltas.superSamples = currencySuperCandidate ?? 0;
+        samplesAmbiguous = true;
+      } else if (currencySuperCandidate !== undefined) {
+        deltas.commonSamples = 0;
+        deltas.rareSamples = 0;
+        deltas.superSamples = currencySuperCandidate;
+        samplesAmbiguous = true;
+      }
     }
-    if (nums.length >= 2) {
-      deltas.medals = nums[1];
-    }
+  } else if (
+    preHeaderCommonCandidate !== undefined ||
+    currencySuperCandidate !== undefined
+  ) {
+    deltas.commonSamples = preHeaderCommonCandidate ?? 0;
+    deltas.rareSamples = 0;
+    deltas.superSamples = currencySuperCandidate ?? 0;
+    samplesAmbiguous = true;
   }
 
   const xpSlice = sectionText.get('xp');
