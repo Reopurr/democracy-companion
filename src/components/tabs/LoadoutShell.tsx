@@ -104,12 +104,18 @@ const PLAYSTYLES: Array<{
     labelRu: 'Танк / Выживание',
     hintRu: 'Тяжёлая броня, щиты и устойчивость',
   },
+  {
+    id: 'support',
+    labelRu: 'Саппорт / Поддержка',
+    hintRu: 'Патроны, стимы, контроль толпы и прикрытие отряда',
+  },
 ];
 
 const PARTY_GAPS: Array<{ id: PartyGapModifier; labelRu: string }> = [
   { id: 'balanced', labelRu: 'Сбалансировано' },
   { id: 'anti_tank', labelRu: 'Упор в Анти-танк' },
   { id: 'horde_clear', labelRu: 'Упор в зачистку орды' },
+  { id: 'solo_oma', labelRu: 'Соло / One Man Army' },
 ];
 
 const POPULAR_BOOSTERS: Array<{ id: string; labelEn: string; labelRu: string }> = [

@@ -6,6 +6,9 @@ import { createCleanProfile, createSandboxPreset } from '../../store/profileStor
 import {
   formatLoadoutForClipboard,
   isEqualAlternativeScore,
+  isExpendableAtStratagem,
+  isPrimarySupportWeapon,
+  isPureAtPrimarySupport,
   solveLoadout,
 } from '../loadoutSolver';
 import { localizeWarbondMustHave } from '../localization';
@@ -27,6 +30,35 @@ function getSelectedStratagems(result: ReturnType<typeof solveLoadout>) {
     .map((k) => result.slots[k])
     .filter((s): s is NonNullable<typeof s> => s !== null)
     .map((s) => STRATAGEM_BY_ID[s.id]);
+}
+
+function assertValidSupportInvariant(
+  strats: Array<{ id: string; tags: string[] }>,
+  label: string
+) {
+  const full = strats.map((s) => STRATAGEM_BY_ID[s.id]);
+  const primarySupports = full.filter(isPrimarySupportWeapon);
+  const expendableATs = full.filter(isExpendableAtStratagem);
+  const hasPureAtPrimary = full.some(isPureAtPrimarySupport);
+  const hasNonAtExpendable = full.some(
+    (s) => s.id === 'eat-700-expendable-napalm' || s.id === 'mgx-42-bullet-storm'
+  );
+  assert.ok(
+    primarySupports.length <= 1,
+    `Too many primary support weapons on ${label}: ${primarySupports.map((s) => s.id).join(', ')}`
+  );
+  assert.ok(
+    expendableATs.length <= 1,
+    `Too many expendable AT stratagems on ${label}: ${expendableATs.map((s) => s.id).join(', ')}`
+  );
+  assert.ok(
+    !(
+      primarySupports.length === 1 &&
+      expendableATs.length === 1 &&
+      (hasPureAtPrimary || hasNonAtExpendable)
+    ),
+    `Forbidden support+expendable pairing on ${label}: ${full.map((s) => s.id).join(', ')}`
+  );
 }
 
 describe('loadoutSolver', () => {
@@ -75,18 +107,12 @@ describe('loadoutSolver', () => {
         const backpacks = strats.filter((s) => s.tags.includes('backpack')).length;
         const exosuits = strats.filter((s) => s.tags.includes('exosuit')).length;
         const emplacements = strats.filter((s) => s.tags.includes('emplacement')).length;
-        const totalSupports = strats.filter(
-          (s) => s.tags.includes('support_weapon') || s.tags.includes('expendable')
-        ).length;
 
         assert.ok(eagles <= 2, `Too many eagles: ${eagles}`);
         assert.ok(backpacks <= 1, `Too many backpacks: ${backpacks}`);
         assert.ok(exosuits <= 1, `Too many exosuits: ${exosuits}`);
         assert.ok(emplacements <= 1, `Too many emplacements: ${emplacements}`);
-        assert.ok(
-          totalSupports <= 1,
-          `Too many support weapons (including expendables) on ${faction}/${missionType}: ${totalSupports}`
-        );
+        assertValidSupportInvariant(strats, `${faction}/${missionType}`);
 
         // All 4 roles covered in Solo Carry on Sandbox
         assert.ok(res.coverage.chaff > 0);
@@ -615,7 +641,12 @@ describe('loadoutSolver', () => {
           playstyle: 'solo_carry',
           partyGap: 'balanced',
           takenBoosters: [],
-          overrides: { stratagem1: id },
+          overrides: {
+            stratagem1: id,
+            stratagem2: 'eagle-500kg-bomb',
+            stratagem3: 'orbital-gatling-barrage',
+            stratagem4: 'a-mg-43-machine-gun-sentry',
+          },
         },
         sandbox
       ).slots.stratagem1?.score ?? 0;
@@ -628,7 +659,6 @@ describe('loadoutSolver', () => {
           const gr8 = scoreFor('gr-8-recoilless-rifle', faction, missionType, difficulty);
           const las = scoreFor('las-99-quasar-cannon', faction, missionType, difficulty);
 
-          const gapGr8 = Math.round((gr8 - eat) * 10) / 10;
           const gapLas = Math.round((las - eat) * 10) / 10;
           if (faction === 'terminids' && missionType === 'blitz') {
             assert.ok(
@@ -640,9 +670,10 @@ describe('loadoutSolver', () => {
               `Expected LAS-99 - EAT-17 in [0.4, 0.6] on terminids/blitz/${difficulty}, got ${gapLas} (${las} vs ${eat})`
             );
           } else {
+            // With Patriotic Admin T4 (Superior Packing), GR-8 receives +1.0 over autonomous AT
             assert.ok(
-              gapGr8 >= 0.4 && gapGr8 <= 0.6,
-              `Expected GR-8 - EAT-17 in [0.4, 0.6] on ${faction}/${missionType}/${difficulty}, got ${gapGr8} (${gr8} vs ${eat})`
+              gr8 > las && las > eat,
+              `Expected GR-8 > LAS-99 > EAT-17 on ${faction}/${missionType}/${difficulty}, got ${gr8} / ${las} / ${eat}`
             );
             assert.ok(
               gapLas >= 0.4 && gapLas <= 0.6,
@@ -921,8 +952,8 @@ describe('loadoutSolver', () => {
           'Expected LAS-99 Quasar Cannon as 1-for-1 alternative in GR-8 slot'
         );
         assert.ok(
-          slot.alternatives.some((a) => a.id === 'eat-17-expendable-anti-tank'),
-          'Expected EAT-17 as 1-for-1 alternative in GR-8 slot'
+          slot.alternatives.some((a) => isSupportWeapon(a.id)),
+          'Expected support weapon 1-for-1 alternatives in GR-8 slot'
         );
       } else {
         const illegalAlts = slot.alternatives.filter((a) => isSupportWeapon(a.id));
@@ -981,7 +1012,7 @@ describe('loadoutSolver', () => {
     );
   });
 
-  it('uniformly tags all 3rd-slot weapons as support_weapon and enforces <= 1 across all 432 combinations', () => {
+  it('uniformly tags all 3rd-slot weapons as support_weapon and enforces relaxed AT invariant across all 720 combinations', () => {
     const expectedExpendables = [
       'eat-17-expendable-anti-tank',
       'mls-4x-commando',
@@ -1032,8 +1063,14 @@ describe('loadoutSolver', () => {
             'max_dps',
             'speedrun_stealth',
             'tank_survival',
+            'support',
           ] as const) {
-            for (const partyGap of ['balanced', 'anti_tank', 'horde_clear'] as const) {
+            for (const partyGap of [
+              'balanced',
+              'anti_tank',
+              'horde_clear',
+              'solo_oma',
+            ] as const) {
               comboCount += 1;
               const res = solveLoadout(
                 {
@@ -1050,11 +1087,7 @@ describe('loadoutSolver', () => {
               const label = `${faction}/${missionType}/${difficulty}/${playstyle}/${partyGap}`;
               assert.equal(strats.length, 4, `Expected 4 stratagems on ${label}`);
 
-              const supportStrats = strats.filter((s) => isSup(s.id));
-              assert.ok(
-                supportStrats.length <= 1,
-                `Expected <= 1 support weapon on ${label}, got ${supportStrats.map((s) => s.id).join(', ')}`
-              );
+              assertValidSupportInvariant(strats, label);
 
               const ids = new Set(strats.map((s) => s.id));
               assert.ok(
@@ -1065,35 +1098,30 @@ describe('loadoutSolver', () => {
                 !(ids.has('gr-8-recoilless-rifle') && ids.has('eat-17-expendable-anti-tank')),
                 `GR-8 + EAT-17 illegal combo on ${label}`
               );
+              assert.ok(
+                !(ids.has('eat-17-expendable-anti-tank') && ids.has('mls-4x-commando')),
+                `EAT-17 + Commando illegal combo on ${label}`
+              );
+
+              if (partyGap === 'solo_oma') {
+                assert.ok(res.coverage.chaff > 0, `solo_oma missing chaff on ${label}`);
+                assert.ok(res.coverage.medPen > 0, `solo_oma missing medPen on ${label}`);
+                assert.ok(res.coverage.antiTank > 0, `solo_oma missing antiTank on ${label}`);
+                assert.ok(res.coverage.spawner > 0, `solo_oma missing spawner on ${label}`);
+              }
 
               for (const key of stratSlotKeys) {
                 const slot = res.slots[key]!;
+                const others = strats.filter((s) => s.id !== slot.id);
                 for (const alt of slot.alternatives) {
                   assert.ok(
                     alt.score <= slot.score + 1e-9,
                     `Alternative ${alt.id} (${alt.score}) exceeded chosen ${slot.id} (${slot.score}) in ${key} on ${label}`
                   );
-                }
-              }
-
-              if (supportStrats.length === 1) {
-                const supId = supportStrats[0].id;
-                for (const key of stratSlotKeys) {
-                  const slot = res.slots[key]!;
-                  if (slot.id === supId) {
-                    assert.ok(
-                      slot.alternatives.length > 0 &&
-                        slot.alternatives.every((a) => isSup(a.id)),
-                      `Expected 1-for-1 support alternatives in ${key} (${supId}) on ${label}, got ${slot.alternatives.map((a) => a.id).join(', ')}`
-                    );
-                  } else {
-                    const illegalAlts = slot.alternatives.filter((a) => isSup(a.id));
-                    assert.equal(
-                      illegalAlts.length,
-                      0,
-                      `Non-support slot ${key} (${slot.id}) offered support weapons on ${label}: ${illegalAlts.map((a) => a.id).join(', ')}`
-                    );
-                  }
+                  assertValidSupportInvariant(
+                    [...others, STRATAGEM_BY_ID[alt.id]],
+                    `${label} alt ${alt.id} in ${key}`
+                  );
                 }
               }
             }
@@ -1101,7 +1129,7 @@ describe('loadoutSolver', () => {
         }
       }
     }
-    assert.equal(comboCount, 432);
+    assert.equal(comboCount, 720);
 
     // Explicit forced GR-8 and Quasar overrides must never pick a second support weapon
     for (const forced of ['gr-8-recoilless-rifle', 'las-99-quasar-cannon'] as const) {
@@ -1148,7 +1176,13 @@ describe('loadoutSolver', () => {
       solveLoadout(
         {
           ...req,
-          overrides: { ...req.overrides, stratagem1: stratId },
+          overrides: {
+            ...req.overrides,
+            stratagem1: stratId,
+            stratagem2: 'eagle-500kg-bomb',
+            stratagem3: 'orbital-gatling-barrage',
+            stratagem4: 'a-mg-43-machine-gun-sentry',
+          },
         },
         sandbox
       ).slots.stratagem1?.score ?? 0;
@@ -1297,6 +1331,7 @@ describe('loadoutSolver', () => {
       ...baseAuto,
       overrides: {
         primary: 'r-63cs-diligence-counter-sniper',
+        secondary: 'gp-31-grenade-pistol',
         armor: 'b-01-tactical',
       },
     };
@@ -1304,6 +1339,7 @@ describe('loadoutSolver', () => {
       ...baseAuto,
       overrides: {
         primary: 'smg-37-defender',
+        secondary: 'gp-31-grenade-pistol',
         armor: 'b-01-tactical',
       },
     };
@@ -1370,15 +1406,24 @@ describe('loadoutSolver', () => {
       `Expected pure AT launcher with Eruptor, got ${eruptorIds.join(', ')}`
     );
 
-    // 6. Ammo-hungry primaries boost B-1 Supply Pack
+    // 6. Ammo-hungry primaries boost B-1 Supply Pack (same secondary & grenade for apples-to-apples)
+    const supplyBaseReq: LoadoutRequest = {
+      ...baseAuto,
+      overrides: {
+        primary: 'r-63cs-diligence-counter-sniper',
+        secondary: 'p-4-senator',
+        grenade: 'g-12-high-explosive',
+        armor: 'b-01-tactical',
+      },
+    };
     for (const primary of ['plas-1-scorcher', 'sg-225ie-breaker-incendiary']) {
       const hungryReq: LoadoutRequest = {
-        ...baseAuto,
-        overrides: { primary, armor: 'b-01-tactical' },
+        ...supplyBaseReq,
+        overrides: { ...supplyBaseReq.overrides, primary },
       };
       assert.ok(
         scoreOf(hungryReq, 'b-1-supply-pack') >
-          scoreOf(r63Req, 'b-1-supply-pack') + 1.2,
+          scoreOf(supplyBaseReq, 'b-1-supply-pack') + 1.2,
         `Expected ${primary} to boost B-1 Supply Pack`
       );
     }
@@ -1633,9 +1678,36 @@ describe('loadoutSolver', () => {
         const backpacks = strats.filter((s) => s.tags.includes('backpack')).length;
         const emplacements = strats.filter((s) => s.tags.includes('emplacement')).length;
 
-        assert.ok(supportWeapons <= 1, `${label}: supportWeapons=${supportWeapons}`);
+        assertValidSupportInvariant(strats, label);
         assert.ok(backpacks <= 1, `${label}: backpacks=${backpacks}`);
         assert.ok(emplacements <= 1, `${label}: emplacements=${emplacements}`);
+
+        // Deduplicated and invariant-safe Топ-апгрейд hints across all 4 stratagem slots
+        const seenHints = new Set<string>();
+        for (const slot of stratSlots) {
+          if (!slot.upgradeHint) continue;
+          const hintKey = slot.upgradeHint.name.nameEn;
+          assert.ok(
+            !seenHints.has(hintKey),
+            `${label}: duplicate upgradeHint "${hintKey}" across stratagem slots`
+          );
+          seenHints.add(hintKey);
+          const hintStrat = STRATAGEMS.find((s) => s.nameEn === hintKey);
+          assert.ok(hintStrat, `${label}: unknown upgradeHint stratagem ${hintKey}`);
+          const others = strats.filter((s) => s.id !== slot.id);
+          assert.ok(
+            [...others, hintStrat].filter((s) => s.tags.includes('backpack')).length <= 1,
+            `${label}: upgradeHint ${hintStrat.id} violates backpacks<=1 for slot ${slot.id}`
+          );
+          assert.ok(
+            [...others, hintStrat].filter((s) => s.tags.includes('emplacement')).length <= 1,
+            `${label}: upgradeHint ${hintStrat.id} violates emplacements<=1 for slot ${slot.id}`
+          );
+          assertValidSupportInvariant(
+            [...others, hintStrat],
+            `${label} upgradeHint ${hintStrat.id} in ${slot.slotKey}`
+          );
+        }
 
         if (sc.missionType === 'defense') {
           for (const s of strats) {
@@ -1654,10 +1726,9 @@ describe('loadoutSolver', () => {
         }
 
         if (sc.missionType === 'standard') {
-          assert.equal(
-            supportWeapons,
-            1,
-            `${label}: expected exactly 1 support weapon on standard 40m, got ${supportWeapons} (${strats.map((s) => s.id).join(', ')})`
+          assert.ok(
+            supportWeapons >= 1,
+            `${label}: expected at least 1 support weapon on standard 40m, got ${supportWeapons} (${strats.map((s) => s.id).join(', ')})`
           );
         }
 
@@ -2022,13 +2093,14 @@ describe('loadoutSolver', () => {
       );
     }
 
-    // 4. Standard 40m: supportWeapons === 1 across all playstyles (incl. max_dps);
+    // 4. Standard 40m: at least 1 support weapon across all playstyles (incl. max_dps & support);
     //    Tesla Tower & mines penalized on mobile missions; Solo Silo penalized with permanent support weapon.
     for (const playstyle of [
       'solo_carry',
       'max_dps',
       'speedrun_stealth',
       'tank_survival',
+      'support',
     ] as const) {
       for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
         const res = solveLoadout(
@@ -2042,13 +2114,14 @@ describe('loadoutSolver', () => {
           },
           sandbox
         );
-        const supCount = getSelectedStratagems(res).filter(
+        const strats = getSelectedStratagems(res);
+        assertValidSupportInvariant(strats, `standard/${faction}/${playstyle}`);
+        const supCount = strats.filter(
           (s) => s.tags.includes('support_weapon') || s.tags.includes('expendable')
         ).length;
-        assert.equal(
-          supCount,
-          1,
-          `Expected 1 support weapon on standard/${faction}/${playstyle}, got ${supCount}`
+        assert.ok(
+          supCount >= 1,
+          `Expected >= 1 support weapon on standard/${faction}/${playstyle}, got ${supCount}`
         );
       }
     }
@@ -2140,5 +2213,595 @@ describe('loadoutSolver', () => {
         `Expected 2nd Eagle alternative score (${airstrikeAlt.score}) to reflect penalty below standalone (${eagle500SoloScore})`
       );
     }
+  });
+
+  it('scores all 6 ship module branches accurately and caps ship module notes at 4', () => {
+    const baseProfile: UserProfile = {
+      ...createCleanProfile('ShipTest'),
+      unlockAll: false,
+      unlockedStratagems: STRATAGEMS.map((s) => s.id),
+      shipModuleTiers: {
+        patriotic: 0,
+        orbital: 0,
+        hangar: 0,
+        bridge: 0,
+        engineering: 0,
+        robotics: 0,
+      },
+    };
+    const withTiers = (
+      patch: Partial<UserProfile['shipModuleTiers']>
+    ): UserProfile => ({
+      ...baseProfile,
+      shipModuleTiers: { ...baseProfile.shipModuleTiers, ...patch },
+    });
+    const scoreWith = (
+      id: string,
+      profile: UserProfile,
+      req: Partial<LoadoutRequest> = {}
+    ) =>
+      solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          ...req,
+          overrides: {
+            primary: 'ar-23-liberator',
+            secondary: 'p-2-peacemaker',
+            grenade: 'g-12-high-explosive',
+            armor: 'b-01-tactical',
+            ...req.overrides,
+            stratagem1: id,
+            stratagem2: 'eagle-500kg-bomb',
+            stratagem3: 'orbital-gatling-barrage',
+            stratagem4: 'a-mg-43-machine-gun-sentry',
+          },
+        },
+        profile
+      ).slots.stratagem1?.score ?? 0;
+
+    // 1. Orbital T0 vs T3/T4
+    const orbT0 = withTiers({ orbital: 0 });
+    const orbT2 = withTiers({ orbital: 2 });
+    const orbT4 = withTiers({ orbital: 4 });
+    for (const barrage of [
+      'orbital-380mm-he-barrage',
+      'orbital-120mm-he-barrage',
+      'orbital-walking-barrage',
+    ]) {
+      assert.ok(
+        scoreWith(barrage, orbT4) - scoreWith(barrage, orbT0) >= 3.0,
+        `Expected Orbital T4 to strongly boost ${barrage} over T0`
+      );
+      assert.ok(
+        scoreWith(barrage, orbT2) - scoreWith(barrage, orbT0) >= 2.8,
+        `Expected Orbital T2 to lift penalty and boost ${barrage} over T0`
+      );
+    }
+    // Fast/precise orbitals are NOT penalized at Orbital T0 (gap to T2 is 0 for OPS/Gas)
+    assert.equal(
+      scoreWith('orbital-precision-strike', orbT0),
+      scoreWith('orbital-precision-strike', orbT2)
+    );
+    assert.equal(
+      scoreWith('orbital-gas-strike', orbT0),
+      scoreWith('orbital-gas-strike', orbT2)
+    );
+    // 120mm > 380mm on standard missions across all 3 factions when Orbital >= T3
+    for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+      const s120 = scoreWith('orbital-120mm-he-barrage', orbT4, {
+        faction,
+        missionType: 'standard',
+      });
+      const s380 = scoreWith('orbital-380mm-he-barrage', orbT4, {
+        faction,
+        missionType: 'standard',
+      });
+      assert.ok(
+        s120 > s380,
+        `Expected 120mm (${s120}) > 380mm (${s380}) on ${faction}/standard with Orbital T4`
+      );
+    }
+
+    // 2. Bridge T4 (Enhanced Combustion) boosts all fire stratagems by +1.7
+    const bridgeT0 = withTiers({ bridge: 0 });
+    const bridgeT4 = withTiers({ bridge: 4 });
+    for (const fireId of [
+      'eagle-napalm-airstrike',
+      'orbital-napalm-barrage',
+      'flam-40-flamethrower',
+      'a-flam-40-flame-sentry',
+      'ax-flam-75-guard-dog-hot-dog',
+      'md-i4-incendiary-mines',
+    ]) {
+      const diff =
+        Math.round((scoreWith(fireId, bridgeT4) - scoreWith(fireId, bridgeT0)) * 10) /
+        10;
+      assert.ok(
+        diff >= 1.5 && diff <= 2.0,
+        `Expected Bridge T4 fire bonus in [1.5, 2.0] for ${fireId}, got ${diff}`
+      );
+    }
+
+    // 3. Patriotic Admin < T4 vs >= T4 (Superior Packing Methodology)
+    const adminT3 = withTiers({ patriotic: 3 });
+    const adminT4 = withTiers({ patriotic: 4 });
+    for (const hungryId of [
+      'faf-14-spear',
+      'gr-8-recoilless-rifle',
+      'mg-206-heavy-machine-gun',
+      'gl-21-grenade-launcher',
+    ]) {
+      const diff =
+        Math.round((scoreWith(hungryId, adminT4) - scoreWith(hungryId, adminT3)) * 10) /
+        10;
+      assert.equal(diff, 2.0, `Expected Admin T4 delta of +2.0 for ${hungryId}, got ${diff}`);
+    }
+    for (const autoId of [
+      'las-99-quasar-cannon',
+      'las-98-laser-cannon',
+      'eat-17-expendable-anti-tank',
+    ]) {
+      const diff =
+        Math.round((scoreWith(autoId, adminT3) - scoreWith(autoId, adminT4)) * 10) /
+        10;
+      assert.equal(diff, 0.6, `Expected Admin < T4 autonomous bonus +0.6 for ${autoId}, got ${diff}`);
+    }
+
+    // 4. Engineering T3 (Rapid Launch) & T4 (Circuit Expansion)
+    const engT2 = withTiers({ engineering: 2 });
+    const engT3 = withTiers({ engineering: 3 });
+    const engT4 = withTiers({ engineering: 4 });
+    assert.ok(
+      scoreWith('e-mg-101-hmg-emplacement', engT3) -
+        scoreWith('e-mg-101-hmg-emplacement', engT2) >=
+        0.5
+    );
+    for (const arcId of [
+      'arc-3-arc-thrower',
+      'a-arc-3-tesla-tower',
+      'ax-arc-3-guard-dog-k-9',
+    ]) {
+      const diff =
+        Math.round((scoreWith(arcId, engT4) - scoreWith(arcId, engT3)) * 10) / 10;
+      assert.equal(diff, 1.2, `Expected Engineering T4 arc bonus +1.2 for ${arcId}, got ${diff}`);
+    }
+
+    // 5. Robotics T3/T4 combat sentries & T5 mortar targeting
+    const robT2 = withTiers({ robotics: 2 });
+    const robT4 = withTiers({ robotics: 4 });
+    const robT5 = withTiers({ robotics: 5 });
+    const acAutoDiff =
+      Math.round(
+        (scoreWith('a-ac-8-autocannon-sentry', robT4, { faction: 'automatons' }) -
+          scoreWith('a-ac-8-autocannon-sentry', robT2, { faction: 'automatons' })) *
+          10
+      ) / 10;
+    assert.ok(acAutoDiff >= 1.3, `Expected Robotics T4 boost on Automatons >= 1.3, got ${acAutoDiff}`);
+    assert.equal(
+      Math.round(
+        (scoreWith('a-m-23-ems-mortar-sentry', robT5) -
+          scoreWith('a-m-23-ems-mortar-sentry', robT4)) *
+          10
+      ) / 10,
+      1.0
+    );
+
+    // 6. Cap ship module notes at <= 4 even when all 6 branches qualify
+    const maxedRes = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: {
+          stratagem1: 'eagle-500kg-bomb',
+          stratagem2: 'orbital-napalm-barrage',
+          stratagem3: 'arc-3-arc-thrower',
+          stratagem4: 'a-mls-4x-rocket-sentry',
+        },
+      },
+      withTiers({
+        patriotic: 5,
+        orbital: 5,
+        hangar: 5,
+        bridge: 5,
+        engineering: 5,
+        robotics: 5,
+      })
+    );
+    const shipPrefixes = [
+      'Ангар T',
+      'Роботехника T',
+      'Роботехнический цех',
+      'Orbital ',
+      'Орбитальные орудия ',
+      'Bridge T',
+      'Мостик T',
+      'Admin ',
+      'Админ-центр ',
+      'Engineering T',
+      'Инженерный отсек T',
+    ];
+    const shipNotesCount = maxedRes.synergyNotesRu.filter((n) =>
+      shipPrefixes.some((p) => n.startsWith(p))
+    ).length;
+    assert.ok(
+      shipNotesCount <= 4,
+      `Expected <= 4 ship module notes, got ${shipNotesCount}: ${maxedRes.synergyNotesRu.join(' | ')}`
+    );
+  });
+
+  it('allows non-AT primary support + expendable AT pairs and rejects redundant AT or double-primary pairs', () => {
+    const sandbox = createSandboxPreset();
+    const checkPair = (a: string, b: string) =>
+      solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            stratagem1: a,
+            stratagem2: b,
+            stratagem3: 'eagle-airstrike',
+            stratagem4: 'orbital-gas-strike',
+          },
+        },
+        sandbox
+      ).warningsRu.some((w) => w.includes('жёстких ограничений'));
+
+    // Allowed pairs
+    for (const [a, b] of [
+      ['mg-43-machine-gun', 'eat-17-expendable-anti-tank'],
+      ['gl-21-grenade-launcher', 'eat-17-expendable-anti-tank'],
+      ['m-105-stalwart', 'mls-4x-commando'],
+      ['rs-422-railgun', 'eat-411-leveller'],
+    ]) {
+      assert.equal(checkPair(a, b), false, `Expected allowed pair: ${a} + ${b}`);
+    }
+
+    // Forbidden pairs
+    for (const [a, b] of [
+      ['las-99-quasar-cannon', 'eat-17-expendable-anti-tank'],
+      ['gr-8-recoilless-rifle', 'mls-4x-commando'],
+      ['faf-14-spear', 'eat-17-expendable-anti-tank'],
+      ['mg-43-machine-gun', 'gl-21-grenade-launcher'],
+      ['eat-17-expendable-anti-tank', 'mls-4x-commando'],
+    ]) {
+      assert.equal(checkPair(a, b), true, `Expected forbidden pair: ${a} + ${b}`);
+    }
+  });
+
+  it('supports the Support playstyle and Solo / One Man Army party gap mode', () => {
+    const sandbox = createSandboxPreset();
+
+    // Support playstyle
+    for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+      const res = solveLoadout(
+        {
+          faction,
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'support',
+          partyGap: 'balanced',
+          takenBoosters: [],
+        },
+        sandbox
+      );
+      assert.equal(res.slots.secondary?.id, 'p-11-stim-pistol');
+      assert.ok(
+        res.slots.grenade?.id === 'g-4-gas' ||
+          res.slots.grenade?.id === 'g-23-stun',
+        `Expected G-4 Gas or G-23 Stun for support/${faction}, got ${res.slots.grenade?.id}`
+      );
+      assert.ok(
+        res.slots.armor?.id === 'cm-09-bonesnapper' ||
+          res.slots.armor?.id === 'cm-14-physician',
+        `Expected Med-Kit armor for support/${faction}, got ${res.slots.armor?.id}`
+      );
+      assert.ok(res.coverage.antiTank > 0, `Expected AT coverage for support/${faction}`);
+      const strats = getSelectedStratagems(res).map((s) => s.id);
+      assert.ok(
+        strats.some((id) =>
+          [
+            'eat-17-expendable-anti-tank',
+            'las-99-quasar-cannon',
+            'mls-4x-commando',
+            'eagle-500kg-bomb',
+            'eat-411-leveller',
+            'orbital-precision-strike',
+            'orbital-railcannon-strike',
+            'a-mls-4x-rocket-sentry',
+            'e-at-12-anti-tank-emplacement',
+            'gr-8-recoilless-rifle',
+          ].includes(id)
+        ),
+        `Expected at least 1 accessible AT stratagem for support/${faction}, got ${strats.join(', ')}`
+      );
+    }
+
+    // Solo / One Man Army mode
+    const lowAdminSandbox: UserProfile = {
+      ...sandbox,
+      unlockAll: false,
+      unlockedStratagems: STRATAGEMS.map((s) => s.id),
+      shipModuleTiers: { ...sandbox.shipModuleTiers, patriotic: 2 },
+    };
+    const scoreGap = (
+      id: string,
+      partyGap: 'balanced' | 'solo_oma',
+      profile: UserProfile = sandbox
+    ) =>
+      solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap,
+          takenBoosters: [],
+          overrides: {
+            primary: 'ar-23-liberator',
+            secondary: 'p-2-peacemaker',
+            grenade: 'g-12-high-explosive',
+            armor: 'b-01-tactical',
+            stratagem1: id,
+          },
+        },
+        profile
+      ).slots.stratagem1?.score ?? 0;
+
+    for (const autoId of [
+      'las-99-quasar-cannon',
+      'las-98-laser-cannon',
+      'lift-850-jump-pack',
+      'lift-182-warp-pack',
+      'a-mg-43-machine-gun-sentry',
+    ]) {
+      assert.ok(
+        scoreGap(autoId, 'solo_oma') > scoreGap(autoId, 'balanced') + 1.0,
+        `Expected solo_oma to boost ${autoId}`
+      );
+    }
+    for (const teamId of [
+      'td-220-bastion-mk-xvi',
+      'm-102-fast-recon-vehicle',
+      'm-103-supply-frv',
+    ]) {
+      assert.ok(
+        scoreGap(teamId, 'solo_oma') < scoreGap(teamId, 'balanced') - 2.5,
+        `Expected solo_oma to penalize team-dependent ${teamId}`
+      );
+    }
+    assert.ok(
+      scoreGap('faf-14-spear', 'solo_oma', lowAdminSandbox) <
+        scoreGap('faf-14-spear', 'balanced', lowAdminSandbox) - 2.0,
+      'Expected solo_oma to heavily penalize Spear without Admin T4'
+    );
+  });
+
+  it('activates new synergies: Supply Pack, Gas+Vitality, True Grit, and Shield+One-Handed Secondary', () => {
+    const sandbox = createSandboxPreset();
+    const base: LoadoutRequest = {
+      faction: 'terminids',
+      missionType: 'standard',
+      difficulty: 'd8_d10',
+      playstyle: 'solo_carry',
+      partyGap: 'balanced',
+      takenBoosters: [],
+    };
+    const scoreStrat = (id: string, overrides: LoadoutRequest['overrides']) =>
+      solveLoadout(
+        { ...base, overrides: { ...overrides, stratagem1: id } },
+        sandbox
+      ).slots.stratagem1?.score ?? 0;
+
+    // Supply Pack + Ultimatum / Thermite
+    const plainPack = scoreStrat('b-1-supply-pack', {
+      primary: 'ar-23-liberator',
+      secondary: 'p-2-peacemaker',
+      grenade: 'g-12-high-explosive',
+    });
+    const comboPack = scoreStrat('b-1-supply-pack', {
+      primary: 'ar-23-liberator',
+      secondary: 'gp-20-ultimatum',
+      grenade: 'g-123-thermite',
+    });
+    assert.ok(comboPack > plainPack + 1.8, `Expected Supply Pack boost for Ultimatum+Thermite (${plainPack} -> ${comboPack})`);
+
+    const packRes = solveLoadout(
+      {
+        ...base,
+        overrides: {
+          primary: 'ar-23-liberator',
+          secondary: 'gp-20-ultimatum',
+          grenade: 'g-123-thermite',
+          stratagem1: 'b-1-supply-pack',
+          stratagem2: 'mg-206-heavy-machine-gun',
+        },
+      },
+      sandbox,
+      'en-ru'
+    );
+    assert.ok(
+      packRes.synergyNotesRu.some(
+        (n) =>
+          n.includes('B-1 Supply Pack') &&
+          n.includes('MG-206 Heavy Machine Gun') &&
+          n.includes('GP-20 Ultimatum') &&
+          n.includes('G-123 Thermite')
+      ),
+      `Expected merged Supply Pack synergy note, got: ${packRes.synergyNotesRu.join(' | ')}`
+    );
+
+    // Advanced Filtration + Vitality Enhancement + Orbital Gas Strike
+    const gasNoVit = solveLoadout(
+      {
+        ...base,
+        overrides: {
+          armor: 'af-02-haz-master',
+          booster: 'booster-stamina-enhancement',
+          stratagem1: 'orbital-gas-strike',
+        },
+      },
+      sandbox
+    ).slots.stratagem1?.score ?? 0;
+    const gasWithVitRes = solveLoadout(
+      {
+        ...base,
+        overrides: {
+          armor: 'af-02-haz-master',
+          booster: 'booster-vitality-enhancement',
+          stratagem1: 'orbital-gas-strike',
+        },
+      },
+      sandbox,
+      'en-ru'
+    );
+    assert.ok((gasWithVitRes.slots.stratagem1?.score ?? 0) > gasNoVit + 1.0);
+    assert.ok(
+      gasWithVitRes.synergyNotesRu.some(
+        (n) => n.includes('Advanced Filtration') && n.includes('Vitality Enhancement')
+      )
+    );
+
+    // True Grit + heavy support weapon
+    const normalHmg = scoreStrat('mg-206-heavy-machine-gun', { armor: 'b-01-tactical' });
+    const trueGritHmg = scoreStrat('mg-206-heavy-machine-gun', { armor: 'tg-8-sharpshooter' });
+    assert.ok(trueGritHmg > normalHmg + 1.5);
+    const tgRes = solveLoadout(
+      {
+        ...base,
+        overrides: { armor: 'tg-8-sharpshooter', stratagem1: 'mg-206-heavy-machine-gun' },
+      },
+      sandbox,
+      'en-ru'
+    );
+    assert.ok(tgRes.synergyNotesRu.some((n) => n.includes('True Grit')));
+
+    // Shield + strong one-handed secondary (Talon / Senator)
+    const autoBase: LoadoutRequest = {
+      ...base,
+      faction: 'automatons',
+      overrides: {
+        primary: 'r-63cs-diligence-counter-sniper',
+        secondary: 'gp-31-grenade-pistol',
+        armor: 'b-01-tactical',
+        stratagem1: 'sh-20-ballistic-shield-backpack',
+      },
+    };
+    const shieldGp31 = solveLoadout(autoBase, sandbox).slots.stratagem1?.score ?? 0;
+    const shieldTalonRes = solveLoadout(
+      {
+        ...autoBase,
+        overrides: { ...autoBase.overrides, secondary: 'las-58-talon' },
+      },
+      sandbox,
+      'en-ru'
+    );
+    assert.ok((shieldTalonRes.slots.stratagem1?.score ?? 0) > shieldGp31 + 1.0);
+    assert.ok(
+      shieldTalonRes.synergyNotesRu.some(
+        (n) => n.includes('LAS-58 Talon') && n.includes('SH-20 Ballistic Shield')
+      )
+    );
+  });
+
+  it('prevents duplicate backpack upgrade hints across stratagem slots', () => {
+    const sandbox = createSandboxPreset();
+    const profile: UserProfile = {
+      ...sandbox,
+      unlockAll: false,
+      unlockedStratagems: STRATAGEMS.filter(
+        (s) => s.id !== 'lift-182-warp-pack'
+      ).map((s) => s.id),
+      shipModuleTiers: { ...sandbox.shipModuleTiers },
+    };
+    const res = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'blitz',
+        difficulty: 'd8_d10',
+        playstyle: 'speedrun_stealth',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: {
+          stratagem3: 'eagle-airstrike',
+          stratagem4: 'lift-850-jump-pack',
+        },
+      },
+      profile
+    );
+
+    // Jump Pack is already in slot 4, so Warp Pack MUST NOT appear as upgradeHint in slots 1–3
+    for (const key of ['stratagem1', 'stratagem2', 'stratagem3'] as const) {
+      assert.notEqual(
+        res.slots[key]?.upgradeHint?.name.nameEn,
+        'LIFT-182 Warp Pack',
+        `Warp Pack must not be suggested on ${key} when Jump Pack is in slot 4`
+      );
+    }
+
+    // No duplicate upgrade hint across all 4 stratagem slots
+    const hints = (['stratagem1', 'stratagem2', 'stratagem3', 'stratagem4'] as const)
+      .map((k) => res.slots[k]?.upgradeHint?.name.nameEn)
+      .filter((x): x is string => Boolean(x));
+    assert.equal(hints.length, new Set(hints).size);
+  });
+
+  it('calibrates 2026 meta priorities (Commando, Strafing Run, Gas Airstrike, Gatling Barrage, Napalm)', () => {
+    const sandbox = createSandboxPreset();
+    const score = (
+      id: string,
+      faction: 'terminids' | 'automatons' | 'illuminate',
+      missionType: 'standard' | 'blitz',
+      difficulty: 'd8_d10' = 'd8_d10'
+    ) =>
+      solveLoadout(
+        {
+          faction,
+          missionType,
+          difficulty,
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            primary: 'ar-23-liberator',
+            secondary: 'p-2-peacemaker',
+            grenade: 'g-12-high-explosive',
+            armor: 'b-01-tactical',
+            stratagem1: id,
+          },
+        },
+        sandbox
+      ).slots.stratagem1?.score ?? 0;
+
+    // MLS-4X Commando is close to EAT-17 and Quasar on D8-D10 & Blitz (not lagging by 3 points)
+    for (const faction of ['terminids', 'automatons'] as const) {
+      for (const missionType of ['standard', 'blitz'] as const) {
+        const commando = score('mls-4x-commando', faction, missionType);
+        const eat = score('eat-17-expendable-anti-tank', faction, missionType);
+        const quasar = score('las-99-quasar-cannon', faction, missionType);
+        assert.ok(
+          eat - commando <= 1.2 && quasar - commando <= 1.2,
+          `Expected Commando (${commando}) close to EAT-17 (${eat}) and Quasar (${quasar}) on ${faction}/${missionType}`
+        );
+      }
+    }
+
+    // Top-tier universal Eagle Strafing Run, Gas Airstrike, Gatling Barrage, Napalm Airstrike
+    assert.ok(score('eagle-strafing-run', 'illuminate', 'standard') >= 12.0);
+    assert.ok(score('eagle-gas-airstrike', 'terminids', 'standard') >= 11.0);
+    assert.ok(score('orbital-gatling-barrage', 'illuminate', 'standard') >= 11.0);
+    assert.ok(score('eagle-napalm-airstrike', 'terminids', 'standard') >= 12.0);
   });
 });

@@ -86,7 +86,205 @@ const WIDE_ORBITAL_BARRAGES = new Set([
 const ROBOTICS_EXEMPT_SENTRIES = new Set([
   'e-mg-101-hmg-emplacement',
   'e-at-12-anti-tank-emplacement',
+  'e-gl-21-grenadier-battlement',
+  'fx-12-shield-generator-relay',
   'a-m-23-ems-mortar-sentry',
+]);
+
+const WIDE_SPREAD_ORBITAL_BARRAGES = new Set([
+  'orbital-380mm-he-barrage',
+  'orbital-120mm-he-barrage',
+  'orbital-walking-barrage',
+]);
+
+const ALL_ORBITAL_BARRAGES = new Set([
+  'orbital-380mm-he-barrage',
+  'orbital-120mm-he-barrage',
+  'orbital-walking-barrage',
+  'orbital-napalm-barrage',
+]);
+
+const FAST_CALLIN_ORBITALS = new Set([
+  'orbital-precision-strike',
+  'orbital-gatling-barrage',
+  'orbital-gas-strike',
+]);
+
+const EAGLE_STRIKE_STRATS = new Set([
+  'eagle-500kg-bomb',
+  'eagle-airstrike',
+  'eagle-strafing-run',
+  'eagle-gas-airstrike',
+  'eagle-napalm-airstrike',
+]);
+
+const EAGLE_MULTI_BOMB_STRATS = new Set([
+  'eagle-airstrike',
+  'eagle-napalm-airstrike',
+  'eagle-cluster-bomb',
+  'eagle-gas-airstrike',
+]);
+
+const ALL_FIRE_STRATS = new Set([
+  'flam-40-flamethrower',
+  'b-flam-80-cremator',
+  'ax-flam-75-guard-dog-hot-dog',
+  'a-flam-40-flame-sentry',
+  'orbital-napalm-barrage',
+  'eagle-napalm-airstrike',
+  'eat-700-expendable-napalm',
+  'md-i4-incendiary-mines',
+]);
+
+const ARC_CHAIN_STRATS = new Set([
+  'arc-3-arc-thrower',
+  'a-arc-3-tesla-tower',
+  'ax-arc-3-guard-dog-k-9',
+]);
+
+const MORTAR_SENTRIES = new Set([
+  'a-m-12-mortar-sentry',
+  'a-m-23-ems-mortar-sentry',
+  'a-gm-17-gas-mortar-sentry',
+]);
+
+const COMBAT_SENTRIES = new Set([
+  'a-mls-4x-rocket-sentry',
+  'a-ac-8-autocannon-sentry',
+  'a-g-16-gatling-sentry',
+  'a-mg-43-machine-gun-sentry',
+  'a-flam-40-flame-sentry',
+  'a-las-98-laser-sentry',
+]);
+
+const MINES_STRATS = new Set([
+  'md-6-anti-personnel-minefield',
+  'md-i4-incendiary-mines',
+  'md-17-anti-tank-mines',
+  'md-8-gas-mines',
+]);
+
+const AMMO_HUNGRY_SUPPORT_WEAPONS = new Set([
+  'faf-14-spear',
+  'gr-8-recoilless-rifle',
+  'mg-206-heavy-machine-gun',
+  'gl-21-grenade-launcher',
+  'gl-28-belt-fed-launcher',
+  'ac-8-autocannon',
+  'm-1000-maxigun',
+  'rl-77-airburst-rocket-launcher',
+  'sta-x3-wasp-launcher',
+]);
+
+const AUTONOMOUS_SUPPORT_WEAPONS = new Set([
+  'las-99-quasar-cannon',
+  'las-98-laser-cannon',
+  'eat-17-expendable-anti-tank',
+  'mls-4x-commando',
+  'arc-3-arc-thrower',
+  'las-44-nova',
+  'eat-411-leveller',
+  'eat-700-expendable-napalm',
+]);
+
+const EXPENDABLE_AT_STRATS = new Set([
+  'eat-17-expendable-anti-tank',
+  'mls-4x-commando',
+  'eat-411-leveller',
+  'ms-11-solo-silo',
+]);
+
+const PURE_AT_PRIMARY_SUPPORTS = new Set([
+  'gr-8-recoilless-rifle',
+  'las-99-quasar-cannon',
+  'faf-14-spear',
+  'di-2-shield-piercer',
+  '40-k-meltagun',
+]);
+
+const NON_AT_EXPENDABLES = new Set([
+  'eat-700-expendable-napalm',
+  'mgx-42-bullet-storm',
+]);
+
+const SUPPLY_PACK_SYNERGY_SUPPORTS = new Set([
+  'mg-206-heavy-machine-gun',
+  'gl-21-grenade-launcher',
+  'gl-28-belt-fed-launcher',
+  'rs-422-railgun',
+  'mg-43-machine-gun',
+  'm-105-stalwart',
+  'flam-40-flamethrower',
+  'apw-1-anti-materiel-rifle',
+]);
+
+const SUPPLY_PACK_SECONDARIES = new Set([
+  'gp-20-ultimatum',
+  'gp-31-grenade-pistol',
+  'p-34-breacher',
+]);
+
+const SUPPLY_PACK_SPAM_GRENADES = new Set([
+  'g-123-thermite',
+  'g-4-gas',
+  'g-142-pyrotech',
+  'g-50-seeker',
+  'g-60-anti-tank-seeker',
+]);
+
+const STRONG_ONE_HANDED_SECONDARIES = new Set([
+  'las-58-talon',
+  'p-4-senator',
+  'p-113-verdict',
+  'p-69-veto',
+  'p-40k-bolt-pistol',
+]);
+
+const SUPPORT_ECONOMICAL_PRIMARIES = new Set([
+  'las-16-sickle',
+  'las-5-scythe',
+  'arc-12-blitzer',
+  'sg-8-punisher',
+  'las-16-trident',
+  'sg-451-cookout',
+]);
+
+const SUPPORT_AT_STRATS = new Set([
+  'eat-17-expendable-anti-tank',
+  'las-99-quasar-cannon',
+  'mls-4x-commando',
+  'eagle-500kg-bomb',
+  'eat-411-leveller',
+  'orbital-precision-strike',
+  'orbital-railcannon-strike',
+  'a-mls-4x-rocket-sentry',
+  'e-at-12-anti-tank-emplacement',
+  'gr-8-recoilless-rifle',
+]);
+
+const SOLO_OMA_AUTONOMOUS_PRIMARIES = new Set([
+  'las-16-sickle',
+  'las-5-scythe',
+  'arc-12-blitzer',
+  'las-16-trident',
+]);
+
+const SOLO_OMA_AUTONOMOUS_SUPPORTS = new Set([
+  'las-99-quasar-cannon',
+  'las-98-laser-cannon',
+  'arc-3-arc-thrower',
+  'las-44-nova',
+]);
+
+const SOLO_OMA_ESCAPE_PACKS = new Set([
+  'lift-850-jump-pack',
+  'lift-182-warp-pack',
+  'sh-32-shield-generator-pack',
+]);
+
+const SOLO_OMA_DECOY_SENTRIES = new Set([
+  'a-mg-43-machine-gun-sentry',
+  'a-mls-4x-rocket-sentry',
 ]);
 
 const STATIC_AREA_DENIAL_STRATS = new Set([
@@ -107,7 +305,9 @@ const HEAT_NO_MAG_PRIMARIES = new Set([
 
 const HEAVY_ERGONOMICS_SUPPORT_WEAPONS = new Set([
   'mg-206-heavy-machine-gun',
+  'mg-43-machine-gun',
   'ac-8-autocannon',
+  'apw-1-anti-materiel-rifle',
   'gr-8-recoilless-rifle',
   'flam-40-flamethrower',
   'm-1000-maxigun',
@@ -257,6 +457,10 @@ interface EquipmentContext {
   spawnerPrimary: boolean;
   oneHandedPrimary: boolean;
   ammoHungryPrimary: boolean;
+  strongOneHandedSecondary: boolean;
+  supplyPackSecondary: boolean;
+  supplyPackSpamGrenade: boolean;
+  hasVitalityBooster: boolean;
   hasPocketAt: boolean;
   hasGrenadePistol: boolean;
   hasStunGrenade: boolean;
@@ -274,6 +478,7 @@ const TOP_ANTI_BREACH_STRATS = new Set([
   'orbital-gas-strike',
   'orbital-gatling-barrage',
   'eagle-airstrike',
+  'eagle-gas-airstrike',
 ]);
 
 const ANTI_BREACH_STRATS = new Set([
@@ -335,12 +540,14 @@ const PLAYSTYLE_LABEL_RU: Record<PlaystyleId, string> = {
   max_dps: 'Макс. ДПС',
   speedrun_stealth: 'Спидран / Стелс',
   tank_survival: 'Танк / Выживание',
+  support: 'Саппорт / Поддержка',
 };
 
 const PARTY_GAP_LABEL_RU: Record<PartyGapModifier, string> = {
   balanced: 'Сбалансировано',
   anti_tank: 'Упор в Анти-танк',
   horde_clear: 'Упор в зачистку орды',
+  solo_oma: 'Соло / One Man Army',
 };
 
 const STRATAGEM_SLOT_KEYS: LoadoutSlotKey[] = [
@@ -399,6 +606,18 @@ export function isSupportWeaponStratagem(s: Stratagem): boolean {
   return hasTag(s.tags, 'support_weapon') || hasTag(s.tags, 'expendable');
 }
 
+export function isExpendableAtStratagem(s: Stratagem): boolean {
+  return EXPENDABLE_AT_STRATS.has(s.id);
+}
+
+export function isPrimarySupportWeapon(s: Stratagem): boolean {
+  return isSupportWeaponStratagem(s) && !isExpendableAtStratagem(s);
+}
+
+export function isPureAtPrimarySupport(s: Stratagem): boolean {
+  return PURE_AT_PRIMARY_SUPPORTS.has(s.id);
+}
+
 function isPermanentSupportWeapon(s: Stratagem): boolean {
   return hasTag(s.tags, 'support_weapon') && !hasTag(s.tags, 'expendable');
 }
@@ -419,7 +638,13 @@ function getMaxSentries(
   request: LoadoutRequest,
   profile: UserProfile
 ): number | null {
-  if (request.playstyle !== 'solo_carry') return null;
+  if (
+    request.playstyle !== 'solo_carry' &&
+    request.playstyle !== 'support' &&
+    request.partyGap !== 'solo_oma'
+  ) {
+    return null;
+  }
   const difficulty = request.difficulty ?? 'd8_d10';
   const roboticsTier = getShipTier(profile, 'robotics');
   const unupgradedHighDiff = roboticsTier < 2 && difficulty !== 'd1_d4';
@@ -502,6 +727,7 @@ function scoreItemBase(
     hasInflammableArmor?: boolean;
     isDoubleEdgeSickle?: boolean;
     heatNoMagPrimary?: boolean;
+    hasGasArmor?: boolean;
   }
 ): number {
   const base = item.factionRatings?.[request.faction] ?? 5;
@@ -509,12 +735,29 @@ function scoreItemBase(
   let score = base + missionMod + scoreTagsForContext(item.tags, request);
   const difficulty = request.difficulty ?? 'd8_d10';
 
-  if (
-    item.type === 'primary' &&
-    item.id === 'las-17-double-edge-sickle' &&
-    !extra?.hasInflammableArmor
-  ) {
-    score -= 6.0;
+  if (item.type === 'primary') {
+    if (item.id === 'las-17-double-edge-sickle' && !extra?.hasInflammableArmor) {
+      score -= 6.0;
+    }
+    if (request.playstyle === 'support' && SUPPORT_ECONOMICAL_PRIMARIES.has(item.id)) {
+      score += 2.2;
+    }
+    if (request.partyGap === 'solo_oma' && SOLO_OMA_AUTONOMOUS_PRIMARIES.has(item.id)) {
+      score += 1.8;
+    }
+  }
+
+  if (item.type === 'grenade') {
+    if (request.playstyle === 'support') {
+      if (item.id === 'g-4-gas') score += 3.5;
+      else if (item.id === 'g-23-stun') score += 3.2;
+      else if (item.id === 'g-109-urchin' || item.id === 'g-sh-39-shield-nade') {
+        score += 2.0;
+      }
+    }
+    if (request.partyGap === 'solo_oma' && item.id === 'g-123-thermite') {
+      score += 0.8;
+    }
   }
 
   if (item.type === 'armor') {
@@ -538,6 +781,10 @@ function scoreItemBase(
       if (isSiegeReadyActive || passiveId === 'true_grit' || passiveId === 'peak_physique' || passiveId === 'gunslinger') {
         score += 1.6;
       }
+    } else if (request.playstyle === 'support') {
+      if (passiveId === 'med_kit') score += 4.0;
+      else if (passiveId === 'democracy_protects') score += 2.2;
+      else if (passiveId === 'engineering_kit') score += 1.0;
     } else {
       if (item.armorClass === 'medium' && request.missionType !== 'blitz') {
         score += 0.4;
@@ -545,6 +792,17 @@ function scoreItemBase(
       if (isSiegeReadyActive || passiveId === 'true_grit' || passiveId === 'med_kit' || passiveId === 'democracy_protects' || passiveId === 'engineering_kit' || passiveId === 'extra_padding') {
         score += 0.8;
       }
+    }
+
+    if (
+      request.partyGap === 'solo_oma' &&
+      (passiveId === 'med_kit' ||
+        passiveId === 'democracy_protects' ||
+        passiveId === 'scout' ||
+        passiveId === 'fortified' ||
+        isSiegeReadyActive)
+    ) {
+      score += 0.6;
     }
 
     if (passiveId === 'siege_ready' && extra?.heatNoMagPrimary) {
@@ -574,12 +832,22 @@ function scoreItemBase(
     }
   }
 
-  if (item.type === 'secondary' && extra?.explosivePrimary) {
-    if (hasTag(item.tags, 'close_range_safe')) {
-      score += 3.0;
+  if (item.type === 'secondary') {
+    if (extra?.explosivePrimary) {
+      if (hasTag(item.tags, 'close_range_safe')) {
+        score += 3.0;
+      }
+      if (EXPLOSIVE_SECONDARIES.has(item.id)) {
+        score -= 2.0;
+      }
     }
-    if (EXPLOSIVE_SECONDARIES.has(item.id)) {
-      score -= 2.0;
+    if (request.playstyle === 'support' && item.id === 'p-11-stim-pistol') {
+      score += 6.5;
+    }
+    if (request.partyGap === 'solo_oma') {
+      if (item.id === 'las-58-talon') score += 0.8;
+      else if (item.id === 'gp-31-grenade-pistol') score += 0.6;
+      else if (item.id === 'las-7-dagger') score += 0.5;
     }
   }
 
@@ -604,11 +872,34 @@ function scoreItemBase(
     if (request.playstyle === 'max_dps' && (item.id === 'booster-experimental-infusion' || item.id === 'booster-hellpod-space-optimization')) {
       score += 1.0;
     }
+    if (request.playstyle === 'support') {
+      if (item.id === 'booster-experimental-infusion') score += 2.0;
+      else if (
+        item.id === 'booster-vitality-enhancement' ||
+        item.id === 'booster-hellpod-space-optimization'
+      ) {
+        score += 1.5;
+      } else if (item.id === 'booster-armed-resupply-pods') {
+        score += 1.2;
+      }
+    }
     if (request.playstyle === 'solo_carry' && (item.id === 'booster-hellpod-space-optimization' || item.id === 'booster-vitality-enhancement' || (!isStaticDefense && item.id === 'booster-stamina-enhancement') || item.id === 'booster-experimental-infusion')) {
+      score += 1.0;
+    }
+    if (
+      request.partyGap === 'solo_oma' &&
+      (item.id === 'booster-vitality-enhancement' ||
+        item.id === 'booster-experimental-infusion' ||
+        item.id === 'booster-hellpod-space-optimization' ||
+        (!isStaticDefense && item.id === 'booster-stamina-enhancement'))
+    ) {
       score += 1.0;
     }
     if (extra?.isDoubleEdgeSickle && item.id === 'booster-vitality-enhancement') {
       score += 4.5;
+    }
+    if (extra?.hasGasArmor && item.id === 'booster-vitality-enhancement') {
+      score += 1.8;
     }
   }
 
@@ -629,30 +920,158 @@ function scoreStratagem(
   const hangarTier = getShipTier(profile, 'hangar');
   const roboticsTier = getShipTier(profile, 'robotics');
   const orbitalTier = getShipTier(profile, 'orbital');
+  const bridgeTier = getShipTier(profile, 'bridge');
+  const patrioticTier = getShipTier(profile, 'patriotic');
+  const engineeringTier = getShipTier(profile, 'engineering');
   const difficulty = request.difficulty ?? 'd8_d10';
+  const isPureBackpack =
+    hasTag(effectiveTags, 'backpack') && !isSupportWeaponStratagem(strat);
 
-  // Rule 7: Hangar T3 (Expanded Weapons Bay) dramatically impacts Eagle 500kg
+  // 1. Orbital Cannons (exact shipModules.ts tiers: T2 More Guns, T3 -10% CD, T4 Atmospheric Monitoring)
+  if (orbitalTier < 2) {
+    if (strat.id === 'orbital-380mm-he-barrage') {
+      score -= 2.4;
+    } else if (
+      strat.id === 'orbital-120mm-he-barrage' ||
+      strat.id === 'orbital-walking-barrage'
+    ) {
+      score -= 2.0;
+    }
+  } else {
+    if (strat.id === 'orbital-120mm-he-barrage') {
+      if (request.missionType === 'standard') {
+        score += orbitalTier >= 4 ? 1.8 : orbitalTier >= 3 ? 1.5 : 1.3;
+        score += 0.5;
+      } else {
+        score += orbitalTier >= 4 ? 1.5 : orbitalTier >= 3 ? 1.2 : 1.0;
+      }
+    } else if (strat.id === 'orbital-380mm-he-barrage') {
+      if (request.missionType === 'standard') {
+        score += orbitalTier >= 4 ? 1.2 : orbitalTier >= 3 ? 1.0 : 0.8;
+      } else {
+        score += orbitalTier >= 4 ? 1.6 : orbitalTier >= 3 ? 1.3 : 1.0;
+      }
+    } else if (
+      strat.id === 'orbital-walking-barrage' ||
+      strat.id === 'orbital-napalm-barrage'
+    ) {
+      score += orbitalTier >= 4 ? 1.5 : orbitalTier >= 3 ? 1.2 : 1.0;
+    } else if (strat.id === 'orbital-gatling-barrage') {
+      score += orbitalTier >= 3 ? 0.7 : 0.4;
+    } else if (hasTag(effectiveTags, 'orbital')) {
+      if (orbitalTier >= 4) score += 0.5;
+      else if (orbitalTier >= 3) score += 0.3;
+    }
+  }
+
+  // 2. Hangar (exact tiers: T3 Expanded Weapons Bay, T4 XXL Weapons Bay, T5 Advanced Crew Training)
   if (strat.id === 'eagle-500kg-bomb') {
     if (hangarTier < 3) {
       score -= 2.8;
     } else {
-      score += 0.8;
+      score += 1.0;
     }
-  } else if (hasTag(effectiveTags, 'eagle') && hangarTier >= 3) {
+  } else if (hangarTier >= 3) {
+    if (EAGLE_STRIKE_STRATS.has(strat.id)) {
+      score += 0.7;
+    } else if (hasTag(effectiveTags, 'eagle')) {
+      score += 0.4;
+    }
+  }
+  if (hangarTier >= 4 && EAGLE_MULTI_BOMB_STRATS.has(strat.id)) {
+    score += 0.5;
+  }
+  if (hangarTier >= 5 && hasTag(effectiveTags, 'eagle')) {
+    score += 0.2;
+  }
+
+  // 3. Bridge (exact tiers: T1 -1s orbital call-in, T4 Enhanced Combustion +25% fire, T5 -5% global CD)
+  if (bridgeTier >= 1 && FAST_CALLIN_ORBITALS.has(strat.id)) {
+    score += 0.5;
+  }
+  if (bridgeTier >= 4 && ALL_FIRE_STRATS.has(strat.id)) {
+    score += 1.7;
+  }
+  if (
+    bridgeTier >= 5 &&
+    (hasTag(effectiveTags, 'orbital') ||
+      hasTag(effectiveTags, 'sentry') ||
+      hasTag(effectiveTags, 'exosuit') ||
+      MINES_STRATS.has(strat.id))
+  ) {
+    score += 0.2;
+  }
+
+  // 4. Patriotic Admin (exact tiers: T2 -10% support CD, T3 -10% backpack CD, T4 Superior Packing Methodology)
+  if (patrioticTier < 4) {
+    if (AMMO_HUNGRY_SUPPORT_WEAPONS.has(strat.id)) {
+      score -= 1.0;
+    }
+    if (AUTONOMOUS_SUPPORT_WEAPONS.has(strat.id)) {
+      score += 0.6;
+    }
+  } else if (AMMO_HUNGRY_SUPPORT_WEAPONS.has(strat.id)) {
+    score += 1.0;
+  }
+  if (patrioticTier >= 2 && isSupportWeaponStratagem(strat)) {
+    score += 0.2;
+  }
+  if (patrioticTier >= 3 && isPureBackpack) {
+    score += 0.2;
+  }
+
+  // 5. Engineering Bay (exact tiers: T1 -10% CD sentry/mines/empl, T2 +50% HP, T3 Rapid Launch 0s, T4 Circuit Expansion, T5 Streamlined Launch)
+  if (
+    engineeringTier >= 1 &&
+    (hasTag(effectiveTags, 'emplacement') || MINES_STRATS.has(strat.id))
+  ) {
+    score += 0.3;
+  }
+  if (
+    engineeringTier >= 2 &&
+    (hasTag(effectiveTags, 'emplacement') ||
+      strat.id === 'fx-12-shield-generator-relay')
+  ) {
+    score += 0.3;
+  }
+  if (
+    engineeringTier >= 3 &&
+    (hasTag(effectiveTags, 'emplacement') ||
+      strat.id === 'fx-12-shield-generator-relay')
+  ) {
+    score += 0.6;
+  }
+  if (engineeringTier >= 4 && ARC_CHAIN_STRATS.has(strat.id)) {
+    score += 1.2;
+  }
+  if (engineeringTier >= 5 && (isSupportWeaponStratagem(strat) || isPureBackpack)) {
     score += 0.3;
   }
 
+  // 6. Robotics Workshop (exact tiers: T2 +50% ammo, T3 2x turn speed, T4 -50% blast dmg, T5 mortar ping)
   if (hasTag(effectiveTags, 'sentry')) {
     if (roboticsTier < 2) {
       if (!ROBOTICS_EXEMPT_SENTRIES.has(strat.id)) {
         score -= difficulty === 'd1_d4' ? 1.2 : 2.6;
       }
-    } else {
-      score += roboticsTier >= 3 ? 0.8 : 0.4;
+    } else if (!ROBOTICS_EXEMPT_SENTRIES.has(strat.id)) {
+      if (roboticsTier === 2) {
+        score += 0.4;
+      } else if (COMBAT_SENTRIES.has(strat.id)) {
+        score += 1.2;
+        if (roboticsTier >= 4) {
+          score +=
+            request.faction === 'automatons' || request.missionType === 'defense'
+              ? 0.6
+              : 0.3;
+        }
+      } else {
+        score += 0.6;
+      }
     }
   }
-  if (hasTag(effectiveTags, 'orbital') && orbitalTier >= 2) {
-    score += orbitalTier >= 3 ? 0.5 : 0.25;
+  if (roboticsTier >= 5 && MORTAR_SENTRIES.has(strat.id)) {
+    score += 1.0;
   }
 
   // Difficulty-tier specific weights
@@ -682,7 +1101,7 @@ function scoreStratagem(
       score -= 10.0;
     }
     if (strat.id === 'b-1-supply-pack') {
-      score -= 3.0;
+      score -= request.playstyle === 'support' ? 0.5 : 3.0;
     }
   }
 
@@ -692,6 +1111,44 @@ function scoreStratagem(
     STATIC_AREA_DENIAL_STRATS.has(strat.id)
   ) {
     score -= 3.5;
+  }
+
+  // 2026 Meta calibrations
+  if (strat.id === 'mls-4x-commando') {
+    if (difficulty === 'd5_d7') score += 0.8;
+    else if (difficulty === 'd8_d10') score += 0.9;
+    if (request.missionType === 'blitz') {
+      score += 0.6;
+      if (request.faction === 'terminids') score += 0.5;
+    }
+  }
+  if (
+    strat.id === 'eagle-strafing-run' &&
+    !(request.faction === 'terminids' && request.missionType === 'blitz')
+  ) {
+    score += request.faction === 'illuminate' ? 0.5 : 0.4;
+  }
+  if (
+    strat.id === 'eagle-gas-airstrike' &&
+    (request.faction === 'terminids' || request.faction === 'illuminate')
+  ) {
+    score += 0.4;
+  }
+  if (strat.id === 'eagle-110mm-rocket-pods' && difficulty === 'd8_d10') {
+    score += 0.8;
+  }
+  if (strat.id === 'orbital-railcannon-strike' && difficulty === 'd8_d10') {
+    score += 0.4;
+  }
+  if (
+    strat.id === 'orbital-laser' &&
+    request.faction === 'automatons' &&
+    (request.missionType === 'standard' || request.missionType === 'blitz')
+  ) {
+    score += 0.5;
+  }
+  if (strat.id === 'rs-422-railgun' && request.faction === 'automatons') {
+    score += 0.5;
   }
 
   // EAT-17 calibration: slightly below GR-8 and LAS-99 (0.4-0.6 gap)
@@ -765,6 +1222,11 @@ function scoreStratagem(
   if (strat.id === 'e-at-12-anti-tank-emplacement') {
     if (request.missionType === 'defense') {
       score += 0.5;
+    } else if (
+      request.faction === 'automatons' &&
+      request.missionType === 'standard'
+    ) {
+      score -= 1.8;
     } else {
       score -= 2.5;
     }
@@ -808,6 +1270,16 @@ function scoreStratagem(
     score += 1.6;
   }
 
+  if (
+    passiveId === 'true_grit' &&
+    (HEAVY_ERGONOMICS_SUPPORT_WEAPONS.has(strat.id) ||
+      strat.id === 'faf-14-spear' ||
+      strat.id === 'gl-21-grenade-launcher' ||
+      strat.id === 'rs-422-railgun')
+  ) {
+    score += 1.8;
+  }
+
   if (passiveId === 'inflammable') {
     if (FIRE_SUPPORT_STRATS.has(strat.id)) {
       score += 1.8;
@@ -816,7 +1288,10 @@ function scoreStratagem(
     }
   } else if (passiveId === 'advanced_filtration') {
     if (GAS_STRATS.has(strat.id)) {
-      score += 1.8;
+      score += armorClass === 'heavy' ? 2.2 : 1.8;
+      if (context.hasVitalityBooster) {
+        score += 1.2;
+      }
     }
   } else if (passiveId === 'electrical_conduit') {
     if (ARC_STRATS.has(strat.id)) {
@@ -868,14 +1343,18 @@ function scoreStratagem(
     ) {
       score += 0.6;
     }
+  } else if (context.strongOneHandedSecondary) {
+    if (strat.id === 'sh-20-ballistic-shield-backpack') {
+      score += request.faction === 'automatons' ? 1.4 : 0.5;
+    } else if (strat.id === 'sh-51-directional-shield') {
+      score += request.faction === 'automatons' ? 0.8 : 0.4;
+    }
   }
 
-  if (
-    context.ammoHungryPrimary &&
-    strat.id === 'b-1-supply-pack' &&
-    request.missionType !== 'defense'
-  ) {
-    score += 1.6;
+  if (strat.id === 'b-1-supply-pack' && request.missionType !== 'defense') {
+    if (context.ammoHungryPrimary) score += 1.6;
+    if (context.supplyPackSecondary) score += 1.2;
+    if (context.supplyPackSpamGrenade) score += 1.0;
   }
 
   // Pass 2: Secondary & Grenade -> Stratagems
@@ -911,6 +1390,57 @@ function scoreStratagem(
   if (request.playstyle === 'tank_survival' && (strat.id === 'sh-32-shield-generator-pack' || strat.id === 'sh-20-ballistic-shield-backpack' || strat.id === 'sh-51-directional-shield' || strat.id === 'b-1-supply-pack')) {
     score += 1.8;
   }
+  if (request.playstyle === 'support') {
+    if (strat.id === 'b-1-supply-pack') score += 4.0;
+    else if (strat.id === 'm-103-supply-frv' && request.missionType === 'standard') score += 2.8;
+    else if (
+      strat.id === 'fx-12-shield-generator-relay' &&
+      (request.faction === 'automatons' || request.missionType === 'defense')
+    ) {
+      score += 3.5;
+    } else if (strat.id === 'a-m-23-ems-mortar-sentry') score += 2.6;
+    else if (strat.id === 'orbital-gas-strike') score += 2.2;
+    else if (strat.id === 'a-gm-17-gas-mortar-sentry') score += 1.8;
+    else if (strat.id === 'mg-43-machine-gun') score += 1.8;
+    else if (strat.id === 'a-mls-4x-rocket-sentry') score += 1.8;
+    else if (strat.id === 'eagle-gas-airstrike') score += 1.6;
+    else if (strat.id === 'a-mg-43-machine-gun-sentry') score += 1.4;
+    else if (strat.id === 'eat-17-expendable-anti-tank') score += 1.6;
+    else if (strat.id === 'mls-4x-commando') score += 1.2;
+    else if (strat.id === 'las-99-quasar-cannon') score += 0.8;
+    else if (strat.id === 'eagle-500kg-bomb') score += 0.8;
+  }
+
+  // Party Gap: Solo / One Man Army autonomy & escape tweaks
+  if (request.partyGap === 'solo_oma') {
+    if (SOLO_OMA_AUTONOMOUS_SUPPORTS.has(strat.id)) score += 1.8;
+    if (strat.id === 'ax-las-5-guard-dog-rover') score += 1.6;
+    if (strat.id === 'b-1-supply-pack' && request.missionType !== 'defense') {
+      score += 1.6;
+    }
+    if (SOLO_OMA_ESCAPE_PACKS.has(strat.id)) score += 1.8;
+    if (SOLO_OMA_DECOY_SENTRIES.has(strat.id)) score += 1.4;
+
+    if (
+      strat.id === 'td-220-bastion-mk-xvi' ||
+      strat.id === 'm-102-fast-recon-vehicle' ||
+      strat.id === 'm-103-supply-frv'
+    ) {
+      score -= 3.5;
+    } else if (strat.id === 'faf-14-spear') {
+      score -= patrioticTier < 4 ? 2.5 : 0.8;
+    } else if (
+      strat.id === 'gr-8-recoilless-rifle' ||
+      strat.id === 'rl-77-airburst-rocket-launcher'
+    ) {
+      score -= 1.2;
+    } else if (strat.id === 'fx-12-shield-generator-relay') {
+      score -= 2.0;
+    }
+    if (hasTag(effectiveTags, 'emplacement') && request.missionType !== 'defense') {
+      score -= 1.5;
+    }
+  }
 
   return score;
 }
@@ -923,7 +1453,10 @@ function isValidStratagemCombo(
   const ids = new Set<string>();
   let eagles = 0;
   let backpacks = 0;
-  let totalSupports = 0;
+  let primarySupports = 0;
+  let expendableATs = 0;
+  let hasPureAtPrimary = false;
+  let hasNonAtExpendable = false;
   let exosuits = 0;
   let emplacements = 0;
   let sentries = 0;
@@ -937,7 +1470,10 @@ function isValidStratagemCombo(
     }
     if (hasTag(s.tags, 'eagle')) eagles += 1;
     if (hasTag(s.tags, 'backpack')) backpacks += 1;
-    if (isSupportWeaponStratagem(s)) totalSupports += 1;
+    if (isExpendableAtStratagem(s)) expendableATs += 1;
+    else if (isPrimarySupportWeapon(s)) primarySupports += 1;
+    if (isPureAtPrimarySupport(s)) hasPureAtPrimary = true;
+    if (NON_AT_EXPENDABLES.has(s.id)) hasNonAtExpendable = true;
     if (hasTag(s.tags, 'exosuit')) exosuits += 1;
     if (hasTag(s.tags, 'emplacement')) emplacements += 1;
     if (hasTag(s.tags, 'sentry')) sentries += 1;
@@ -948,7 +1484,15 @@ function isValidStratagemCombo(
   if (exosuits > 1) return false;
   if (emplacements > 1) return false;
   if (maxSentries !== null && sentries > maxSentries) return false;
-  if (totalSupports > 1) return false;
+  if (primarySupports > 1) return false;
+  if (expendableATs > 1) return false;
+  if (
+    primarySupports === 1 &&
+    expendableATs === 1 &&
+    (hasPureAtPrimary || hasNonAtExpendable)
+  ) {
+    return false;
+  }
 
   return true;
 }
@@ -996,6 +1540,8 @@ function computeComboPenalties(
   let hasSoloSilo = false;
   let hasPermanentSupport = false;
   let hasAnySupport = false;
+  let primarySupports = 0;
+  let expendableATs = 0;
 
   for (const s of combo) {
     if (hasTag(s.tags, 'eagle')) eagles += 1;
@@ -1003,6 +1549,8 @@ function computeComboPenalties(
     if (s.id === 'ms-11-solo-silo') hasSoloSilo = true;
     if (isPermanentSupportWeapon(s)) hasPermanentSupport = true;
     if (isSupportWeaponStratagem(s)) hasAnySupport = true;
+    if (isExpendableAtStratagem(s)) expendableATs += 1;
+    else if (isPrimarySupportWeapon(s)) primarySupports += 1;
   }
 
   // Soft penalty for 2nd Eagle (Eagle Rearm trap — relaxed on Blitz)
@@ -1013,6 +1561,11 @@ function computeComboPenalties(
   // Soft penalty for stacking narrow pinpoint AT strikes
   if (narrowAtCount >= 2) {
     penalty += 2.0 * (narrowAtCount - 1);
+  }
+
+  // Gentle soft penalty for juggling primary support + expendable AT
+  if (primarySupports === 1 && expendableATs === 1 && !hasSoloSilo) {
+    penalty += 0.6;
   }
 
   // MS-11 Solo Silo occupies the 3rd weapon slot with its targeting remote
@@ -1031,7 +1584,9 @@ function evaluateComboScore(
   combo: Stratagem[],
   stratScores: Map<string, number>,
   equipmentTags: Set<RoleTag>,
-  request: LoadoutRequest
+  request: LoadoutRequest,
+  profile: UserProfile,
+  context: EquipmentContext
 ): number {
   let total = 0;
   const comboTags = new Set<RoleTag>(equipmentTags);
@@ -1045,13 +1600,28 @@ function evaluateComboScore(
 
   total -= computeComboPenalties(combo, request);
 
-  // Role coverage bonus (especially strong in Solo Carry)
-  const roleBonus = request.playstyle === 'solo_carry' ? 6.0 : 3.0;
+  // Role coverage bonus (especially strong in Solo Carry & Solo OMA)
+  const roleBonus =
+    request.partyGap === 'solo_oma'
+      ? 7.5
+      : request.playstyle === 'solo_carry'
+        ? 6.0
+        : 3.0;
   const requiredRoles: RoleTag[] = ['chaff', 'med_pen', 'anti_tank', 'spawner'];
   for (const role of requiredRoles) {
     if (comboTags.has(role)) {
       total += roleBonus;
+    } else if (request.partyGap === 'solo_oma') {
+      total -= 8.0;
     }
+  }
+
+  // Support playstyle must keep at least 1 accessible AT tool
+  if (
+    request.playstyle === 'support' &&
+    combo.some((s) => SUPPORT_AT_STRATS.has(s.id))
+  ) {
+    total += 5.5;
   }
 
   // On D8-D10, strongly prioritize having at least 1 dedicated anti-breach and 1 heavy AT stratagem
@@ -1070,6 +1640,34 @@ function evaluateComboScore(
     }
   }
 
+  // Combo synergy: B-1 Supply Pack + hungry non-backpack support weapon (and Admin < T4 refund)
+  if (combo.some((s) => s.id === 'b-1-supply-pack')) {
+    if (combo.some((s) => SUPPLY_PACK_SYNERGY_SUPPORTS.has(s.id))) {
+      total += 1.4;
+    }
+    if (
+      getShipTier(profile, 'patriotic') < 4 &&
+      combo.some((s) => AMMO_HUNGRY_SUPPORT_WEAPONS.has(s.id))
+    ) {
+      total += 1.0;
+    }
+  }
+
+  // Combo synergy: Ballistic / Directional Shield + one-handed weapon + backpack-free support weapon
+  if (
+    combo.some(
+      (s) =>
+        s.id === 'sh-20-ballistic-shield-backpack' ||
+        s.id === 'sh-51-directional-shield'
+    ) &&
+    (context.oneHandedPrimary || context.strongOneHandedSecondary) &&
+    combo.some(
+      (s) => isSupportWeaponStratagem(s) && !hasTag(s.tags, 'backpack')
+    )
+  ) {
+    total += 0.8;
+  }
+
   return total;
 }
 
@@ -1079,6 +1677,7 @@ function pickOptimalStratagemCombo(
   equipmentTags: Set<RoleTag>,
   request: LoadoutRequest,
   profile: UserProfile,
+  context: EquipmentContext,
   fixedBySlot: Partial<Record<LoadoutSlotKey, Stratagem>>
 ): Stratagem[] {
   const fixedList: Stratagem[] = [];
@@ -1099,7 +1698,7 @@ function pickOptimalStratagemCombo(
     .filter((s) => !fixedIds.has(s.id))
     .sort((a, b) => (stratScores.get(b.id) ?? 0) - (stratScores.get(a.id) ?? 0));
 
-  // Build candidate set: top items + best item covering each core role + support weapons + anti-breach/heavy AT/non-sentry + fillers
+  // Build candidate set: top items + best item covering each core role + support/expendable AT + anti-breach/heavy AT/non-sentry + fillers
   const candidateMap = new Map<string, Stratagem>();
   for (const s of sortedPool.slice(0, 14)) {
     candidateMap.set(s.id, s);
@@ -1110,6 +1709,9 @@ function pickOptimalStratagemCombo(
     if (bestForRole) candidateMap.set(bestForRole.id, bestForRole);
   }
   for (const s of sortedPool.filter(isSupportWeaponStratagem).slice(0, 4)) {
+    candidateMap.set(s.id, s);
+  }
+  for (const s of sortedPool.filter(isExpendableAtStratagem).slice(0, 2)) {
     candidateMap.set(s.id, s);
   }
   for (const s of sortedPool.filter((x) => ANTI_BREACH_STRATS.has(x.id)).slice(0, 2)) {
@@ -1139,6 +1741,10 @@ function pickOptimalStratagemCombo(
   // Backtracking with hard constraint pruning
   let eagles = current.filter((s) => hasTag(s.tags, 'eagle')).length;
   let backpacks = current.filter((s) => hasTag(s.tags, 'backpack')).length;
+  let primarySupports = current.filter((s) => isPrimarySupportWeapon(s)).length;
+  let expendableATs = current.filter((s) => isExpendableAtStratagem(s)).length;
+  let pureAtPrimaryCount = current.filter((s) => isPureAtPrimarySupport(s)).length;
+  let nonAtExpendableCount = current.filter((s) => NON_AT_EXPENDABLES.has(s.id)).length;
   let totalSupports = current.filter(isSupportWeaponStratagem).length;
   let exosuits = current.filter((s) => hasTag(s.tags, 'exosuit')).length;
   let emplacements = current.filter((s) => hasTag(s.tags, 'emplacement')).length;
@@ -1151,18 +1757,38 @@ function pickOptimalStratagemCombo(
     totalSupports === 0 &&
     remainingNeeded > 0;
 
-  // Precompute max possible item score for branch bounding
+  // Precompute max possible item score for branch bounding (admissible upper bound)
   const maxItemScore = candidates.reduce(
     (m, s) => Math.max(m, stratScores.get(s.id) ?? 0),
     0
   );
-  const roleBonus = request.playstyle === 'solo_carry' ? 6.0 : 3.0;
+  const roleBonus =
+    request.partyGap === 'solo_oma'
+      ? 7.5
+      : request.playstyle === 'solo_carry'
+        ? 6.0
+        : 3.0;
   const maxDifficultyComboBonus = (request.difficulty ?? 'd8_d10') === 'd8_d10' ? 9.0 : 0;
-  const maxTotalPossibleRoleBonus = roleBonus * 4 + maxDifficultyComboBonus;
+  const maxSupportAtBonus = request.playstyle === 'support' ? 5.5 : 0;
+  const maxSupplyComboBonus = 2.4;
+  const maxShieldComboBonus = 0.8;
+  const maxTotalPossibleRoleBonus =
+    roleBonus * 4 +
+    maxDifficultyComboBonus +
+    maxSupportAtBonus +
+    maxSupplyComboBonus +
+    maxShieldComboBonus;
 
   const dfs = (startIdx: number, slotsLeft: number) => {
     if (slotsLeft === 0) {
-      const score = evaluateComboScore(current, stratScores, equipmentTags, request);
+      const score = evaluateComboScore(
+        current,
+        stratScores,
+        equipmentTags,
+        request,
+        profile,
+        context
+      );
       if (score > bestScore) {
         bestScore = score;
         bestCombo = [...current];
@@ -1188,6 +1814,10 @@ function pickOptimalStratagemCombo(
       }
       const addEagle = hasTag(s.tags, 'eagle') ? 1 : 0;
       const addBackpack = hasTag(s.tags, 'backpack') ? 1 : 0;
+      const addExpendableAt = isExpendableAtStratagem(s) ? 1 : 0;
+      const addPrimarySup = !addExpendableAt && isPrimarySupportWeapon(s) ? 1 : 0;
+      const addPureAt = isPureAtPrimarySupport(s) ? 1 : 0;
+      const addNonAtExp = NON_AT_EXPENDABLES.has(s.id) ? 1 : 0;
       const addSup = isSupportWeaponStratagem(s) ? 1 : 0;
       const addExo = hasTag(s.tags, 'exosuit') ? 1 : 0;
       const addEmplacement = hasTag(s.tags, 'emplacement') ? 1 : 0;
@@ -1196,7 +1826,16 @@ function pickOptimalStratagemCombo(
       // Enforce hard constraints only on newly added items (so fixed manual overrides still complete)
       if (eagles + addEagle > 2 && addEagle > 0) continue;
       if (backpacks + addBackpack > 1 && addBackpack > 0) continue;
-      if (totalSupports + addSup > 1 && addSup > 0) continue;
+      if (primarySupports + addPrimarySup > 1 && addPrimarySup > 0) continue;
+      if (expendableATs + addExpendableAt > 1 && addExpendableAt > 0) continue;
+      if (
+        (addPrimarySup > 0 || addExpendableAt > 0 || addPureAt > 0 || addNonAtExp > 0) &&
+        primarySupports + addPrimarySup === 1 &&
+        expendableATs + addExpendableAt === 1 &&
+        (pureAtPrimaryCount + addPureAt > 0 || nonAtExpendableCount + addNonAtExp > 0)
+      ) {
+        continue;
+      }
       if (exosuits + addExo > 1 && addExo > 0) continue;
       if (emplacements + addEmplacement > 1 && addEmplacement > 0) continue;
       if (maxSentries !== null && sentries + addSentry > maxSentries && addSentry > 0) continue;
@@ -1207,6 +1846,10 @@ function pickOptimalStratagemCombo(
       current.push(s);
       eagles += addEagle;
       backpacks += addBackpack;
+      primarySupports += addPrimarySup;
+      expendableATs += addExpendableAt;
+      pureAtPrimaryCount += addPureAt;
+      nonAtExpendableCount += addNonAtExp;
       totalSupports += addSup;
       exosuits += addExo;
       emplacements += addEmplacement;
@@ -1217,6 +1860,10 @@ function pickOptimalStratagemCombo(
       current.pop();
       eagles -= addEagle;
       backpacks -= addBackpack;
+      primarySupports -= addPrimarySup;
+      expendableATs -= addExpendableAt;
+      pureAtPrimaryCount -= addPureAt;
+      nonAtExpendableCount -= addNonAtExp;
       totalSupports -= addSup;
       exosuits -= addExo;
       emplacements -= addEmplacement;
@@ -1250,7 +1897,9 @@ function pickOptimalStratagemCombo(
             trial,
             stratScores,
             equipmentTags,
-            request
+            request,
+            profile,
+            context
           );
           if (trialScore > bestScore + 1e-9) {
             polished[i] = candidate;
@@ -1320,40 +1969,111 @@ function buildEquipmentUpgradeHint(
   };
 }
 
-function buildStratagemUpgradeHint(
-  currentScore: number,
-  lockedPool: Stratagem[],
-  stratScores: Map<string, number>
-): LoadoutUpgradeHint | null {
-  let best: Stratagem | null = null;
-  let bestScore = -Infinity;
-  for (const s of lockedPool) {
-    const sc = stratScores.get(s.id) ?? 0;
-    if (sc > bestScore) {
-      bestScore = sc;
-      best = s;
-    }
-  }
-  if (!best || bestScore - currentScore < 0.8) return null;
+function toStratagemUpgradeHint(
+  strat: Stratagem,
+  scoreDelta: number
+): LoadoutUpgradeHint {
   const hint: LoadoutUpgradeHint = {
-    name: { nameEn: best.nameEn, nameRu: best.nameRu },
-    itemNameRu: best.nameRu,
-    sourceRu: stratagemSourceRu(best),
-    scoreDelta: round1(bestScore - currentScore),
+    name: { nameEn: strat.nameEn, nameRu: strat.nameRu },
+    itemNameRu: strat.nameRu,
+    sourceRu: stratagemSourceRu(strat),
+    scoreDelta: round1(scoreDelta),
   };
-  if (best.warbondId) {
-    const wb = WARBOND_BY_ID[best.warbondId];
-    const linkedItem = best.warbondItemId
-      ? WARBOND_ITEM_BY_ID[best.warbondItemId]
+  if (strat.warbondId) {
+    const wb = WARBOND_BY_ID[strat.warbondId];
+    const linkedItem = strat.warbondItemId
+      ? WARBOND_ITEM_BY_ID[strat.warbondItemId]
       : undefined;
-    hint.warbondId = best.warbondId;
-    hint.warbondNameEn = wb ? wb.nameEn : best.warbondId;
-    hint.warbondNameRu = wb ? wb.nameRu : best.warbondId;
+    hint.warbondId = strat.warbondId;
+    hint.warbondNameEn = wb ? wb.nameEn : strat.warbondId;
+    hint.warbondNameRu = wb ? wb.nameRu : strat.warbondId;
     if (linkedItem?.page) {
       hint.page = linkedItem.page;
     }
   }
   return hint;
+}
+
+function assignStratagemUpgradeHints(
+  assignedStrats: Array<Stratagem | null>,
+  lockedPool: Stratagem[],
+  stratScores: Map<string, number>,
+  equipmentTags: Set<RoleTag>,
+  request: LoadoutRequest,
+  profile: UserProfile,
+  context: EquipmentContext
+): Array<LoadoutUpgradeHint | null> {
+  const result: Array<LoadoutUpgradeHint | null> = [null, null, null, null];
+  if (lockedPool.length === 0) return result;
+
+  interface HintCandidate {
+    slotIdx: number;
+    strat: Stratagem;
+    delta: number;
+    rawScore: number;
+  }
+
+  const candidates: HintCandidate[] = [];
+
+  for (let idx = 0; idx < assignedStrats.length; idx += 1) {
+    const chosen = assignedStrats[idx];
+    if (!chosen) continue;
+    const others = assignedStrats.filter(
+      (s, j): s is Stratagem => s !== null && j !== idx
+    );
+    const otherIds = new Set(others.map((s) => s.id));
+    const mustKeepSupport =
+      request.missionType === 'standard' &&
+      !others.some(isSupportWeaponStratagem) &&
+      isSupportWeaponStratagem(chosen);
+    const chosenComboScore = evaluateComboScore(
+      [...others, chosen],
+      stratScores,
+      equipmentTags,
+      request,
+      profile,
+      context
+    );
+
+    for (const cand of lockedPool) {
+      if (cand.id === chosen.id || otherIds.has(cand.id)) continue;
+      if (!isValidStratagemCombo([...others, cand], request, profile)) continue;
+      if (mustKeepSupport && !isSupportWeaponStratagem(cand)) continue;
+      const candComboScore = evaluateComboScore(
+        [...others, cand],
+        stratScores,
+        equipmentTags,
+        request,
+        profile,
+        context
+      );
+      const delta = candComboScore - chosenComboScore;
+      if (delta >= 0.8) {
+        candidates.push({
+          slotIdx: idx,
+          strat: cand,
+          delta,
+          rawScore: stratScores.get(cand.id) ?? 0,
+        });
+      }
+    }
+  }
+
+  candidates.sort(
+    (a, b) => b.delta - a.delta || b.rawScore - a.rawScore
+  );
+
+  const usedSlots = new Set<number>();
+  const usedStratIds = new Set<string>();
+  for (const c of candidates) {
+    if (usedSlots.has(c.slotIdx) || usedStratIds.has(c.strat.id)) continue;
+    result[c.slotIdx] = toStratagemUpgradeHint(c.strat, c.delta);
+    usedSlots.add(c.slotIdx);
+    usedStratIds.add(c.strat.id);
+    if (usedSlots.size === 4) break;
+  }
+
+  return result;
 }
 
 function makeEquipmentSlot(
@@ -1466,9 +2186,10 @@ export function solveLoadout(
     });
   const armor = pickItem(armors, overrides.armor, armorScoreFn);
 
-  // Step 5: Booster (excluding takenBoosters; Vitality boosts Double-Edge Sickle)
+  // Step 5: Booster (excluding takenBoosters; Vitality boosts Double-Edge Sickle & gas armor)
+  const hasGasArmor = armor?.armorPassive?.id === 'advanced_filtration';
   const boosterScoreFn = (item: WarbondItem) =>
-    scoreItemBase(item, effectiveRequest, { isDoubleEdgeSickle });
+    scoreItemBase(item, effectiveRequest, { isDoubleEdgeSickle, hasGasArmor });
   const booster = pickItem(availableBoosters, overrides.booster, boosterScoreFn);
 
   // Step 6: Pass 2 — Stratagems with hard constraints & reactive equipment context
@@ -1492,6 +2213,16 @@ export function solveLoadout(
     spawnerPrimary: Boolean(primary && hasTag(primary.tags, 'spawner')),
     oneHandedPrimary: Boolean(primary && ONE_HANDED_PRIMARIES.has(primary.id)),
     ammoHungryPrimary: Boolean(primary && AMMO_HUNGRY_PRIMARIES.has(primary.id)),
+    strongOneHandedSecondary: Boolean(
+      secondary && STRONG_ONE_HANDED_SECONDARIES.has(secondary.id)
+    ),
+    supplyPackSecondary: Boolean(
+      secondary && SUPPLY_PACK_SECONDARIES.has(secondary.id)
+    ),
+    supplyPackSpamGrenade: Boolean(
+      grenade && SUPPLY_PACK_SPAM_GRENADES.has(grenade.id)
+    ),
+    hasVitalityBooster: booster?.id === 'booster-vitality-enhancement',
     hasPocketAt,
     hasGrenadePistol: secondary?.id === 'gp-31-grenade-pistol',
     hasStunGrenade: Boolean(grenade && STUN_GRENADES.has(grenade.id)),
@@ -1525,6 +2256,7 @@ export function solveLoadout(
     equipmentTags,
     effectiveRequest,
     profile,
+    equipmentContext,
     fixedBySlot
   );
 
@@ -1590,6 +2322,15 @@ export function solveLoadout(
   };
 
   const finalStratList = assignedStrats.filter((s): s is Stratagem => s !== null);
+  const assignedUpgradeHints = assignStratagemUpgradeHints(
+    assignedStrats,
+    lockedStratPool,
+    stratScores,
+    equipmentTags,
+    effectiveRequest,
+    profile,
+    equipmentContext
+  );
 
   STRATAGEM_SLOT_KEYS.forEach((slotKey, idx) => {
     const chosen = assignedStrats[idx];
@@ -1612,7 +2353,9 @@ export function solveLoadout(
       [...others, chosen],
       stratScores,
       equipmentTags,
-      effectiveRequest
+      effectiveRequest,
+      profile,
+      equipmentContext
     );
     const mustKeepSupport =
       effectiveRequest.missionType === 'standard' &&
@@ -1621,7 +2364,6 @@ export function solveLoadout(
 
     const scoredCandidates = unlockedStratPool
       .filter((s) => s.id !== chosen.id && !otherIds.has(s.id))
-      .filter((s) => !(othersHasSupport && isSupportWeaponStratagem(s)))
       .filter((s) => !mustKeepSupport || isSupportWeaponStratagem(s))
       .filter((s) => isValidStratagemCombo([...others, s], effectiveRequest, profile))
       .map((s) => {
@@ -1629,7 +2371,9 @@ export function solveLoadout(
           [...others, s],
           stratScores,
           equipmentTags,
-          effectiveRequest
+          effectiveRequest,
+          profile,
+          equipmentContext
         );
         const altEffectiveScore =
           chosenEffectiveScore + (altComboScore - chosenComboScore);
@@ -1642,7 +2386,7 @@ export function solveLoadout(
       );
 
     let altEntries: typeof scoredCandidates;
-    if (isSupportWeaponStratagem(chosen)) {
+    if (isSupportWeaponStratagem(chosen) && !othersHasSupport) {
       const supportAlts = scoredCandidates.filter((c) =>
         isSupportWeaponStratagem(c.strat)
       );
@@ -1675,7 +2419,7 @@ export function solveLoadout(
       score: currentScore,
       subtitleRu: chosen.notesRu,
       alternatives,
-      upgradeHint: buildStratagemUpgradeHint(currentScore, lockedStratPool, stratScores),
+      upgradeHint: assignedUpgradeHints[idx],
     };
   });
 
@@ -1693,37 +2437,194 @@ export function solveLoadout(
   const itemLabel = (item: { nameEn: string; nameRu: string }): string =>
     isRuOnly ? item.nameRu : item.nameEn;
 
+  const shipNotes: Array<{ priority: number; text: string }> = [];
+
   const hangarTier = getShipTier(profile, 'hangar');
   if (hangarTier >= 3) {
     if (finalStratList.some((s) => s.id === 'eagle-500kg-bomb')) {
-      synergyNotesRu.push(
-        isEnOnly
+      shipNotes.push({
+        priority: 85,
+        text: isEnOnly
           ? 'Hangar T3 unlocked: Eagle 500kg penalty lifted with 2 charges before rearm.'
           : isRuOnly
             ? 'Ангар T3 открыт: Орел: бомба [500 кг] без штрафа и с 2 зарядами до перезарядки.'
-            : 'Ангар T3 открыт: Eagle 500kg без штрафа и с 2 зарядами до перезарядки.'
-      );
+            : 'Ангар T3 открыт: Eagle 500kg без штрафа и с 2 зарядами до перезарядки.',
+      });
+    } else if (finalStratList.some((s) => EAGLE_STRIKE_STRATS.has(s.id))) {
+      shipNotes.push({
+        priority: 55,
+        text: isEnOnly
+          ? `Hangar T${hangarTier}: strike Eagles get extra charges${hangarTier >= 4 ? ' and +1 bomb per drop' : ''}.`
+          : isRuOnly
+            ? `Ангар T${hangarTier}: ударные Орлы получают доп. заряд${hangarTier >= 4 ? ' и +1 бомбу' : ''}.`
+            : `Ангар T${hangarTier}: ударные Орлы получают доп. заряд${hangarTier >= 4 ? ' и +1 бомбу' : ''}.`,
+      });
     }
   } else if (unlockedStrats.has('eagle-500kg-bomb')) {
-    synergyNotesRu.push(
-      isEnOnly
+    shipNotes.push({
+      priority: 100,
+      text: isEnOnly
         ? 'Hangar T3 locked: Eagle 500kg penalized in favor of Eagle Airstrike / Strafing Run.'
         : isRuOnly
           ? 'Ангар T3 не открыт: на Орел: бомба [500 кг] действует штраф в пользу Орел: воздушный налет / Орел: бреющий полет.'
-          : 'Ангар T3 не открыт: на Eagle 500kg действует штраф в пользу Airstrike / Strafing Run.'
-    );
+          : 'Ангар T3 не открыт: на Eagle 500kg действует штраф в пользу Airstrike / Strafing Run.',
+    });
   }
 
   const roboticsTier = getShipTier(profile, 'robotics');
   if (roboticsTier < 2 && unlockedStratPool.some((s) => hasTag(s.tags, 'sentry'))) {
-    synergyNotesRu.push(
-      isEnOnly
+    shipNotes.push({
+      priority: 100,
+      text: isEnOnly
         ? 'Robotics Workshop < T2: sentries are penalized without the +50% ammo and fast turn-rate upgrades.'
         : isRuOnly
           ? 'Роботехнический цех < T2: турели получают штраф из-за непрокачанной ветки (нет +50% патронов и быстрого разворота).'
-          : 'Роботехнический цех (Robotics) < T2: турели получают штраф из-за непрокачанной ветки (нет +50% патронов и быстрого разворота).'
-    );
+          : 'Роботехнический цех (Robotics) < T2: турели получают штраф из-за непрокачанной ветки (нет +50% патронов и быстрого разворота).',
+    });
+  } else if (
+    roboticsTier >= 5 &&
+    finalStratList.some((s) => MORTAR_SENTRIES.has(s.id))
+  ) {
+    shipNotes.push({
+      priority: 80,
+      text: isEnOnly
+        ? 'Robotics T5: mortars prioritize pinged targets.'
+        : isRuOnly
+          ? 'Роботехника T5: миномёты фокусируют огонь по метке (Ping).'
+          : 'Роботехника T5: миномёты фокусируют огонь по метке (Ping).',
+    });
+  } else if (
+    roboticsTier >= 3 &&
+    finalStratList.some((s) => COMBAT_SENTRIES.has(s.id))
+  ) {
+    shipNotes.push({
+      priority: 60,
+      text: isEnOnly
+        ? `Robotics T${roboticsTier >= 4 ? '4' : '3'}: combat sentries gain 2× turn speed${roboticsTier >= 4 ? ' and −50% blast damage' : ''}.`
+        : isRuOnly
+          ? `Роботехника T${roboticsTier >= 4 ? '4' : '3'}: боевые турели быстрее разворачиваются${roboticsTier >= 4 ? ' и получают −50% урона от взрывов' : ''}.`
+          : `Роботехника T${roboticsTier >= 4 ? '4' : '3'}: боевые турели быстрее разворачиваются${roboticsTier >= 4 ? ' и получают −50% урона от взрывов' : ''}.`,
+    });
   }
+
+  const orbitalTier = getShipTier(profile, 'orbital');
+  if (
+    orbitalTier < 2 &&
+    unlockedStratPool.some((s) => WIDE_SPREAD_ORBITAL_BARRAGES.has(s.id))
+  ) {
+    shipNotes.push({
+      priority: 95,
+      text: isEnOnly
+        ? 'Orbital < T2: wide barrages (120mm / 380mm / Walking) are penalized for spread and cooldown.'
+        : isRuOnly
+          ? 'Орбитальные орудия < T2: крупные залпы (120/380 мм, огневой вал) штрафуются за разброс и КД.'
+          : 'Orbital < T2: крупные залпы (120mm / 380mm / Walking) штрафуются за разброс и КД.',
+    });
+  } else if (
+    orbitalTier >= 2 &&
+    finalStratList.some((s) => ALL_ORBITAL_BARRAGES.has(s.id))
+  ) {
+    shipNotes.push({
+      priority: 65,
+      text: isEnOnly
+        ? `Orbital T${orbitalTier >= 4 ? '4+' : orbitalTier}: barrages boosted (+1 salvo${orbitalTier >= 4 ? ', −15% spread' : ''}).`
+        : isRuOnly
+          ? `Орбитальные орудия T${orbitalTier >= 4 ? '4+' : orbitalTier}: залпы усилены (+1 залп${orbitalTier >= 4 ? ', −15% разброс' : ''}).`
+          : `Orbital T${orbitalTier >= 4 ? '4+' : orbitalTier}: залпы усилены (+1 залп${orbitalTier >= 4 ? ', −15% разброс' : ''}).`,
+    });
+  }
+
+  const bridgeTier = getShipTier(profile, 'bridge');
+  if (
+    bridgeTier >= 4 &&
+    finalStratList.some((s) => ALL_FIRE_STRATS.has(s.id))
+  ) {
+    shipNotes.push({
+      priority: 82,
+      text: isEnOnly
+        ? 'Bridge T4 (Enhanced Combustion): +25% fire stratagem damage.'
+        : isRuOnly
+          ? 'Мостик T4 (Интенсивное горение): +25% урона огненным стратагемам.'
+          : 'Bridge T4 (Enhanced Combustion): +25% урона огненным стратагемам.',
+    });
+  }
+
+  const patrioticTier = getShipTier(profile, 'patriotic');
+  const hasSupplyPackInBuild = finalStratList.some((s) => s.id === 'b-1-supply-pack');
+  const hasHungrySupportInBuild = finalStratList.some((s) =>
+    AMMO_HUNGRY_SUPPORT_WEAPONS.has(s.id)
+  );
+  const hasAutonomousSupportInBuild = finalStratList.some((s) =>
+    AUTONOMOUS_SUPPORT_WEAPONS.has(s.id)
+  );
+  if (patrioticTier < 4) {
+    if (hasHungrySupportInBuild && !hasSupplyPackInBuild) {
+      shipNotes.push({
+        priority: 92,
+        text: isEnOnly
+          ? 'Admin < T4: no full support weapon refill from supply boxes (consider Supply Pack).'
+          : isRuOnly
+            ? 'Админ-центр < T4: нет полного пополнения оружия поддержки из припасов.'
+            : 'Admin < T4: нет полного пополнения оружия поддержки из припасов (Superior Packing).',
+      });
+    } else if (
+      hasAutonomousSupportInBuild &&
+      unlockedStratPool.some((s) => AMMO_HUNGRY_SUPPORT_WEAPONS.has(s.id))
+    ) {
+      shipNotes.push({
+        priority: 70,
+        text: isEnOnly
+          ? 'Admin < T4: autonomous support weapons are favored until Superior Packing Methodology.'
+          : isRuOnly
+            ? 'Админ-центр < T4: приоритет автономного оружия до открытия передовых методов упаковки.'
+            : 'Admin < T4: приоритет автономного оружия до открытия Superior Packing Methodology.',
+      });
+    }
+  } else if (hasHungrySupportInBuild) {
+    shipNotes.push({
+      priority: 62,
+      text: isEnOnly
+        ? 'Admin T4 (Superior Packing): full ammo refill boosts hungry support weapons.'
+        : isRuOnly
+          ? 'Админ-центр T4: полное пополнение из ящика усиливает прожорливое оружие поддержки.'
+          : 'Admin T4 (Superior Packing): полное пополнение усиливает прожорливое оружие поддержки.',
+    });
+  }
+
+  const engineeringTier = getShipTier(profile, 'engineering');
+  if (
+    engineeringTier >= 4 &&
+    finalStratList.some((s) => ARC_CHAIN_STRATS.has(s.id))
+  ) {
+    shipNotes.push({
+      priority: 78,
+      text: isEnOnly
+        ? 'Engineering T4 (Circuit Expansion): +1 extra arc jump for arc stratagems.'
+        : isRuOnly
+          ? 'Инженерный отсек T4: +1 доп. дуга для электро-стратагем.'
+          : 'Engineering T4 (Circuit Expansion): +1 доп. дуга для электро-стратагем.',
+    });
+  } else if (
+    engineeringTier >= 3 &&
+    finalStratList.some(
+      (s) =>
+        hasTag(s.tags, 'emplacement') || s.id === 'fx-12-shield-generator-relay'
+    )
+  ) {
+    shipNotes.push({
+      priority: 58,
+      text: isEnOnly
+        ? 'Engineering T3 (Rapid Launch System): instant call-in for emplacements & relays.'
+        : isRuOnly
+          ? 'Инженерный отсек T3: мгновенный вызов укреплений и реле щита.'
+          : 'Engineering T3 (Rapid Launch): мгновенный вызов укреплений и реле щита.',
+    });
+  }
+
+  shipNotes
+    .sort((a, b) => b.priority - a.priority)
+    .slice(0, 4)
+    .forEach((n) => synergyNotesRu.push(n.text));
 
   // Armor-driven active synergies (only when BOTH components are in final build)
   const armorPassive = armor?.armorPassive;
@@ -1795,6 +2696,23 @@ export function solveLoadout(
     }
   }
 
+  if (armor && armorPassive && armorPassiveId === 'true_grit') {
+    const trueGritWeapon = finalStratList.find(
+      (s) =>
+        HEAVY_ERGONOMICS_SUPPORT_WEAPONS.has(s.id) ||
+        s.id === 'faf-14-spear' ||
+        s.id === 'gl-21-grenade-launcher' ||
+        s.id === 'rs-422-railgun'
+    );
+    if (trueGritWeapon) {
+      synergyNotesRu.push(
+        isEnOnly
+          ? `${itemLabel(armorPassive)} + ${itemLabel(trueGritWeapon)}: +20 ergonomics and +30% faster support reload.`
+          : `${itemLabel(armorPassive)} + ${itemLabel(trueGritWeapon)}: +20 к эргономике и +30% к скорости перезарядки.`
+      );
+    }
+  }
+
   if (armor && armorPassive) {
     let matchedElem: Stratagem | undefined;
     if (armorPassiveId === 'inflammable') {
@@ -1814,15 +2732,27 @@ export function solveLoadout(
       );
     }
     if (matchedElem) {
-      synergyNotesRu.push(
-        isEnOnly
-          ? `${itemLabel(armorPassive)} + ${itemLabel(matchedElem)}: elemental resistance covers friendly/self hazards.`
-          : `${itemLabel(armorPassive)} + ${itemLabel(matchedElem)}: стихийный резист снижает урон от своих эффектов.`
-      );
+      if (
+        armorPassiveId === 'advanced_filtration' &&
+        equipmentContext.hasVitalityBooster &&
+        booster
+      ) {
+        synergyNotesRu.push(
+          isEnOnly
+            ? `${itemLabel(armorPassive)} + ${itemLabel(booster)} + ${itemLabel(matchedElem)}: near-total immunity lets you fight inside your own gas clouds.`
+            : `${itemLabel(armorPassive)} + ${itemLabel(booster)} + ${itemLabel(matchedElem)}: почти полный иммунитет позволяет драться прямо в газовом облаке.`
+        );
+      } else {
+        synergyNotesRu.push(
+          isEnOnly
+            ? `${itemLabel(armorPassive)} + ${itemLabel(matchedElem)}: elemental resistance covers friendly/self hazards.`
+            : `${itemLabel(armorPassive)} + ${itemLabel(matchedElem)}: стихийный резист снижает урон от своих эффектов.`
+        );
+      }
     }
   }
 
-  // Primary-driven active synergies
+  // Primary & strong one-handed secondary shield synergies
   if (equipmentContext.oneHandedPrimary && primary) {
     const shieldStrat = finalStratList.find(
       (s) =>
@@ -1834,6 +2764,19 @@ export function solveLoadout(
         isEnOnly
           ? `${itemLabel(primary)} + ${itemLabel(shieldStrat)}: one-handed firing with frontal shield cover.`
           : `${itemLabel(primary)} + ${itemLabel(shieldStrat)}: стрельба с одной руки под прикрытием щита.`
+      );
+    }
+  } else if (equipmentContext.strongOneHandedSecondary && secondary) {
+    const shieldStrat = finalStratList.find(
+      (s) =>
+        s.id === 'sh-20-ballistic-shield-backpack' ||
+        s.id === 'sh-51-directional-shield'
+    );
+    if (shieldStrat) {
+      synergyNotesRu.push(
+        isEnOnly
+          ? `${itemLabel(secondary)} + ${itemLabel(shieldStrat)}: strong one-handed sidearm under shield cover.`
+          : `${itemLabel(secondary)} + ${itemLabel(shieldStrat)}: сильный одноручный пистолет под прикрытием щита.`
       );
     }
   }
@@ -1872,13 +2815,27 @@ export function solveLoadout(
     }
   }
 
-  if (equipmentContext.ammoHungryPrimary && primary) {
-    const supplyPack = finalStratList.find((s) => s.id === 'b-1-supply-pack');
-    if (supplyPack) {
+  const supplyPackStrat = finalStratList.find((s) => s.id === 'b-1-supply-pack');
+  if (supplyPackStrat) {
+    const supplyPartners: string[] = [];
+    const hungrySupport = finalStratList.find((s) =>
+      SUPPLY_PACK_SYNERGY_SUPPORTS.has(s.id)
+    );
+    if (hungrySupport) supplyPartners.push(itemLabel(hungrySupport));
+    if (equipmentContext.ammoHungryPrimary && primary) {
+      supplyPartners.push(itemLabel(primary));
+    }
+    if (equipmentContext.supplyPackSecondary && secondary) {
+      supplyPartners.push(itemLabel(secondary));
+    }
+    if (equipmentContext.supplyPackSpamGrenade && grenade) {
+      supplyPartners.push(itemLabel(grenade));
+    }
+    if (supplyPartners.length > 0) {
       synergyNotesRu.push(
         isEnOnly
-          ? `${itemLabel(primary)} + ${itemLabel(supplyPack)}: steady ammo economy for ammo-hungry primary.`
-          : `${itemLabel(primary)} + ${itemLabel(supplyPack)}: стабильные боеприпасы для прожорливой основы.`
+          ? `${itemLabel(supplyPackStrat)} + ${supplyPartners.join(', ')}: sustained ammo & grenade economy.`
+          : `${itemLabel(supplyPackStrat)} + ${supplyPartners.join(', ')}: стабильные патроны, стимы и гранаты.`
       );
     }
   }

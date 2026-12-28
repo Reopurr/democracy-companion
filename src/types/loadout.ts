@@ -13,9 +13,14 @@ export type PlaystyleId =
   | 'solo_carry'
   | 'max_dps'
   | 'speedrun_stealth'
-  | 'tank_survival';
+  | 'tank_survival'
+  | 'support';
 
-export type PartyGapModifier = 'balanced' | 'anti_tank' | 'horde_clear';
+export type PartyGapModifier =
+  | 'balanced'
+  | 'anti_tank'
+  | 'horde_clear'
+  | 'solo_oma';
 
 export interface LoadoutRequest {
   faction: FactionId;
