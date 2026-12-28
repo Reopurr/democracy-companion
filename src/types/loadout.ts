@@ -9,6 +9,8 @@ import type { BilingualText, FactionId, ResourceCost } from './common';
 
 export type DifficultyTier = 'd1_d4' | 'd5_d7' | 'd8_d10';
 
+export type BiomeId = 'standard' | 'urban_jungle' | 'cold' | 'hot';
+
 export type PlaystyleId =
   | 'solo_carry'
   | 'max_dps'
@@ -30,6 +32,11 @@ export interface LoadoutRequest {
   partyGap: PartyGapModifier;
   takenBoosters: string[];
   overrides?: Partial<Record<LoadoutSlotKey, string>>;
+  anchorStratagemId?: string | null;
+  excludedStratagemIds?: string[];
+  softPenalizeIds?: string[];
+  softPenaltyWeight?: number;
+  biome?: BiomeId;
 }
 
 export type LoadoutSlotKey =
@@ -71,6 +78,7 @@ export interface LoadoutSlotItem {
   subtitleRu?: string;
   alternatives: LoadoutAlternative[];
   upgradeHint: LoadoutUpgradeHint | null;
+  isAnchor?: boolean;
 }
 
 export interface RoleCoverage {
@@ -86,6 +94,19 @@ export interface LoadoutResult {
   coverage: RoleCoverage;
   synergyNotesRu: string[];
   warningsRu: string[];
+  activeAnchorId?: string | null;
+}
+
+export interface FreshLoadoutOptions {
+  currentStratagemIds?: string[];
+  recentAnchorIds?: string[];
+  rng?: () => number;
+}
+
+export interface FreshLoadoutResult {
+  result: LoadoutResult;
+  pickedAnchorId: string | null;
+  usedFallback: boolean;
 }
 
 export interface RoadmapRecommendation {

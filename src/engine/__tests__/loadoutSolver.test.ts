@@ -9,6 +9,8 @@ import {
   isExpendableAtStratagem,
   isPrimarySupportWeapon,
   isPureAtPrimarySupport,
+  pickOffMetaAnchor,
+  solveFreshLoadout,
   solveLoadout,
 } from '../loadoutSolver';
 import { localizeWarbondMustHave } from '../localization';
@@ -3274,6 +3276,489 @@ describe('loadoutSolver', () => {
     assert.ok(
       flamOma < flamBal - 1.5,
       `Expected FLAM-40 penalized on Solo/OMA D8-D10 (${flamBal} -> ${flamOma})`
+    );
+  });
+
+  it('anchors TD-220 Bastion MK XVI with valid invariants, no emplacements, and tank-crew gear', () => {
+    const sandbox = createSandboxPreset();
+    const autonomousPrimaries = new Set([
+      'las-17-double-edge-sickle',
+      'las-16-sickle',
+      'las-5-scythe',
+      'las-16-trident',
+      'arc-12-blitzer',
+      'las-22-shear',
+      'ce-96-lasgun',
+    ]);
+    const tankSecondaries = new Set([
+      'las-58-talon',
+      'las-7-dagger',
+      'gp-20-ultimatum',
+      'p-34-breacher',
+    ]);
+
+    for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+      const res = solveLoadout(
+        {
+          faction,
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          anchorStratagemId: 'td-220-bastion-mk-xvi',
+        },
+        sandbox
+      );
+
+      assert.equal(res.activeAnchorId, 'td-220-bastion-mk-xvi');
+      assert.equal(res.slots.stratagem1?.id, 'td-220-bastion-mk-xvi');
+      assert.equal(res.slots.stratagem1?.isAnchor, true);
+      assert.equal(res.slots.stratagem2?.isAnchor, false);
+
+      const strats = getSelectedStratagems(res);
+      assert.equal(strats.length, 4);
+      assert.equal(new Set(strats.map((s) => s.id)).size, 4);
+      assert.ok(strats.filter((s) => s.tags.includes('backpack')).length <= 1);
+      assert.ok(strats.filter((s) => s.tags.includes('exosuit')).length <= 1);
+      assert.ok(strats.filter((s) => s.tags.includes('emplacement')).length === 0);
+      assert.ok(strats.filter((s) => s.tags.includes('eagle')).length <= 2);
+      assertValidSupportInvariant(strats, `bastion-anchor/${faction}`);
+
+      // Tank-crew equipment preference: autonomous primary or tank-crew secondary
+      assert.ok(
+        (res.slots.primary && autonomousPrimaries.has(res.slots.primary.id)) ||
+          (res.slots.secondary && tankSecondaries.has(res.slots.secondary.id)),
+        `Expected tank-crew gear on ${faction}, got primary=${res.slots.primary?.id}, secondary=${res.slots.secondary?.id}`
+      );
+      assert.ok(
+        !res.warningsRu.some((w) => w.includes('жёстких ограничений')),
+        `Unexpected constraint warning on ${faction}: ${res.warningsRu.join('; ')}`
+      );
+      assert.ok(
+        res.synergyNotesRu.some((n) => n.includes('TD-220 Bastion MK XVI')),
+        `Expected anchor note for Bastion on ${faction}`
+      );
+    }
+  });
+
+  it('anchors SH-20 Ballistic Shield Backpack with one-handed weapon and backpack-free support', () => {
+    const sandbox = createSandboxPreset();
+    const oneHandedPrimaries = new Set([
+      'smg-37-defender',
+      'cb-9-exploding-crossbow',
+      'smg-72-pummeler',
+      'mp-98-knight',
+      'm7s-smg',
+      'sta-11-smg',
+      'smg-flam-34-stoker',
+      'smg-203-gallant',
+    ]);
+    const strongOneHandedSecondaries = new Set([
+      'las-58-talon',
+      'p-4-senator',
+      'p-113-verdict',
+      'p-19-redeemer',
+      'p-69-veto',
+      'p-40k-bolt-pistol',
+    ]);
+
+    const res = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        anchorStratagemId: 'sh-20-ballistic-shield-backpack',
+      },
+      sandbox
+    );
+
+    assert.equal(res.activeAnchorId, 'sh-20-ballistic-shield-backpack');
+    assert.equal(res.slots.stratagem1?.id, 'sh-20-ballistic-shield-backpack');
+    assert.equal(res.slots.stratagem1?.isAnchor, true);
+
+    const strats = getSelectedStratagems(res);
+    assert.equal(strats.filter((s) => s.tags.includes('backpack')).length, 1);
+    assertValidSupportInvariant(strats, 'shield-anchor');
+
+    const hasOneHanded =
+      (res.slots.primary && oneHandedPrimaries.has(res.slots.primary.id)) ||
+      (res.slots.secondary &&
+        strongOneHandedSecondaries.has(res.slots.secondary.id));
+    assert.ok(
+      hasOneHanded,
+      `Expected one-handed primary or strong secondary with Ballistic Shield, got primary=${res.slots.primary?.id}, secondary=${res.slots.secondary?.id}`
+    );
+
+    // Even when primary is forced to two-handed, secondary picks a strong one-handed weapon
+    const resTwoHanded = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { primary: 'ar-23-liberator' },
+        anchorStratagemId: 'sh-20-ballistic-shield-backpack',
+      },
+      sandbox
+    );
+    assert.equal(resTwoHanded.slots.primary?.id, 'ar-23-liberator');
+    assert.ok(
+      resTwoHanded.slots.secondary &&
+        strongOneHandedSecondaries.has(resTwoHanded.slots.secondary.id),
+      `Expected strong one-handed secondary when primary is two-handed, got ${resTwoHanded.slots.secondary?.id}`
+    );
+    assert.equal(
+      getSelectedStratagems(resTwoHanded).filter((s) => s.tags.includes('backpack'))
+        .length,
+      1
+    );
+  });
+
+  it('anchors GL-21 Grenade Launcher and pulls in B-1 Supply Pack when backpack slot is free', () => {
+    const sandbox = createSandboxPreset();
+    for (const missionType of ['standard', 'defense'] as const) {
+      const res = solveLoadout(
+        {
+          faction: 'terminids',
+          missionType,
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          anchorStratagemId: 'gl-21-grenade-launcher',
+        },
+        sandbox
+      );
+
+      assert.equal(res.activeAnchorId, 'gl-21-grenade-launcher');
+      assert.equal(res.slots.stratagem1?.id, 'gl-21-grenade-launcher');
+      assert.equal(res.slots.stratagem1?.isAnchor, true);
+
+      const strats = getSelectedStratagems(res);
+      assertValidSupportInvariant(strats, `gl21-anchor/${missionType}`);
+      assert.ok(
+        strats.filter((s) => s.tags.includes('backpack')).length <= 1,
+        'Expected backpacks <= 1'
+      );
+      assert.ok(
+        strats.some((s) => s.id === 'b-1-supply-pack'),
+        `Expected B-1 Supply Pack paired with GL-21 on ${missionType}, got ${strats.map((s) => s.id).join(', ')}`
+      );
+    }
+  });
+
+  it('rotates off-meta builds via solveFreshLoadout / pickOffMetaAnchor without repeating immediately and handles low-level fallback', () => {
+    const sandbox = createSandboxPreset();
+    const baseReq: LoadoutRequest = {
+      faction: 'illuminate',
+      missionType: 'blitz',
+      difficulty: 'd8_d10',
+      playstyle: 'solo_carry',
+      partyGap: 'balanced',
+      takenBoosters: [],
+    };
+    const baseline = solveLoadout(baseReq, sandbox);
+    const baselineIds = getSelectedStratagems(baseline)
+      .map((s) => s.id)
+      .sort();
+
+    // Deterministic RNG sequence
+    let seed = 0.27;
+    const rng = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return seed / 233280;
+    };
+
+    const fresh1 = solveFreshLoadout(
+      baseReq,
+      sandbox,
+      { currentStratagemIds: baselineIds, recentAnchorIds: [], rng },
+      'en-ru'
+    );
+    assert.equal(fresh1.usedFallback, false);
+    assert.ok(fresh1.pickedAnchorId);
+    const fresh1Ids = getSelectedStratagems(fresh1.result).map((s) => s.id);
+    assert.notDeepEqual([...fresh1Ids].sort(), baselineIds);
+    assert.equal(fresh1.result.slots.stratagem1?.id, fresh1.pickedAnchorId);
+    assert.equal(fresh1.result.slots.stratagem1?.isAnchor, true);
+    assertValidSupportInvariant(
+      getSelectedStratagems(fresh1.result),
+      'fresh1/illuminate/blitz'
+    );
+    assert.ok(fresh1.result.coverage.chaff > 0);
+    assert.ok(fresh1.result.coverage.medPen > 0);
+    assert.ok(fresh1.result.coverage.antiTank > 0);
+    assert.ok(fresh1.result.coverage.spawner > 0);
+
+    // Must not pick unsuitable anchors on Illuminate Blitz
+    for (let i = 0; i < 20; i += 1) {
+      const candidate = pickOffMetaAnchor(baseReq, sandbox, {
+        currentStratagemIds: baselineIds,
+        recentAnchorIds: [],
+        rng,
+      });
+      assert.ok(candidate);
+      assert.notEqual(candidate, 'flam-40-flamethrower');
+      assert.notEqual(candidate, 'td-220-bastion-mk-xvi');
+      assert.notEqual(candidate, 'm-102-fast-recon-vehicle');
+      assert.ok(!baselineIds.includes(candidate));
+    }
+
+    // Second consecutive call must not immediately repeat first anchor
+    const fresh2 = solveFreshLoadout(
+      baseReq,
+      sandbox,
+      {
+        currentStratagemIds: fresh1Ids,
+        recentAnchorIds: [fresh1.pickedAnchorId!],
+        rng,
+      },
+      'en-ru'
+    );
+    assert.ok(fresh2.pickedAnchorId);
+    assert.notEqual(fresh2.pickedAnchorId, fresh1.pickedAnchorId);
+
+    // Low-level fallback: only 4 stratagems unlocked and all are in current build -> fallback with null anchor
+    const tinyProfile: UserProfile = {
+      ...createCleanProfile('Рядовой'),
+      unlockAll: false,
+      unlockedStratagems: [
+        'mg-43-machine-gun',
+        'orbital-precision-strike',
+        'eagle-airstrike',
+        'a-mg-43-machine-gun-sentry',
+      ],
+    };
+    const fallbackFresh = solveFreshLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd1_d4',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      tinyProfile,
+      {
+        currentStratagemIds: tinyProfile.unlockedStratagems,
+        rng,
+      }
+    );
+    assert.equal(fallbackFresh.usedFallback, true);
+    assert.equal(fallbackFresh.pickedAnchorId, null);
+    assert.equal(getSelectedStratagems(fallbackFresh.result).length, 4);
+  });
+
+  it('removes excludedStratagemIds from slots, alternatives, anchors, and fresh pool', () => {
+    const sandbox = createSandboxPreset();
+    const excluded = [
+      'eagle-500kg-bomb',
+      'las-99-quasar-cannon',
+      'gr-8-recoilless-rifle',
+      'eagle-strafing-run',
+    ];
+    const excludedSet = new Set(excluded);
+
+    const res = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        excludedStratagemIds: excluded,
+        anchorStratagemId: 'eagle-500kg-bomb', // banned -> must be ignored
+      },
+      sandbox
+    );
+
+    assert.equal(res.activeAnchorId, null);
+
+    const stratKeys: LoadoutSlotKey[] = [
+      'stratagem1',
+      'stratagem2',
+      'stratagem3',
+      'stratagem4',
+    ];
+    for (const key of stratKeys) {
+      const slot = res.slots[key];
+      assert.ok(slot);
+      assert.ok(
+        !excludedSet.has(slot.id),
+        `Excluded stratagem ${slot.id} appeared in ${key}`
+      );
+      for (const alt of slot.alternatives) {
+        assert.ok(
+          !excludedSet.has(alt.id),
+          `Excluded stratagem ${alt.id} appeared in ${key} alternatives`
+        );
+      }
+    }
+
+    // Fresh anchor picker also respects exclusions
+    const picked = pickOffMetaAnchor(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        excludedStratagemIds: excluded,
+      },
+      sandbox
+    );
+    assert.ok(picked && !excludedSet.has(picked));
+  });
+
+  it('applies cold, hot, and urban_jungle biome modifiers and emits biome notes', () => {
+    const sandbox = createSandboxPreset();
+    const scoreStrat = (
+      id: string,
+      biome: 'standard' | 'urban_jungle' | 'cold' | 'hot'
+    ) =>
+      solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          biome,
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            primary: 'ar-23-liberator',
+            secondary: 'p-2-peacemaker',
+            grenade: 'g-12-high-explosive',
+            armor: 'b-01-tactical',
+            stratagem1: id,
+          },
+        },
+        sandbox
+      );
+
+    // Cold vs Hot on heat/laser stratagems
+    const quasarCold = scoreStrat('las-99-quasar-cannon', 'cold');
+    const quasarHot = scoreStrat('las-99-quasar-cannon', 'hot');
+    assert.ok(
+      (quasarCold.slots.stratagem1?.score ?? 0) -
+        (quasarHot.slots.stratagem1?.score ?? 0) >=
+        3.0,
+      `Expected Quasar significantly higher on cold vs hot (${quasarCold.slots.stratagem1?.score} vs ${quasarHot.slots.stratagem1?.score})`
+    );
+    assert.ok(quasarCold.synergyNotesRu.some((n) => n.includes('Холодная планета')));
+    assert.ok(quasarHot.synergyNotesRu.some((n) => n.includes('Жаркая планета')));
+
+    const laserCold = scoreStrat('las-98-laser-cannon', 'cold');
+    const laserHot = scoreStrat('las-98-laser-cannon', 'hot');
+    assert.ok(
+      (laserCold.slots.stratagem1?.score ?? 0) -
+        (laserHot.slots.stratagem1?.score ?? 0) >=
+        3.0,
+      `Expected LAS-98 significantly higher on cold vs hot (${laserCold.slots.stratagem1?.score} vs ${laserHot.slots.stratagem1?.score})`
+    );
+
+    // Cold vs Hot on heat/laser primary & Stamina booster on hot
+    const sickleCold = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        biome: 'cold',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { primary: 'las-16-sickle' },
+      },
+      sandbox
+    );
+    const sickleHot = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        biome: 'hot',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { primary: 'las-16-sickle' },
+      },
+      sandbox
+    );
+    assert.ok(
+      (sickleCold.slots.primary?.score ?? 0) -
+        (sickleHot.slots.primary?.score ?? 0) >=
+        2.5,
+      `Expected LAS-16 Sickle significantly higher on cold vs hot (${sickleCold.slots.primary?.score} vs ${sickleHot.slots.primary?.score})`
+    );
+
+    const staminaStd = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        biome: 'standard',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { booster: 'booster-stamina-enhancement' },
+      },
+      sandbox
+    );
+    const staminaHot = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        biome: 'hot',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { booster: 'booster-stamina-enhancement' },
+      },
+      sandbox
+    );
+    assert.ok(
+      (staminaHot.slots.booster?.score ?? 0) -
+        (staminaStd.slots.booster?.score ?? 0) >=
+        1.7
+    );
+
+    // Urban / Jungle vs Standard
+    const barrageStd = scoreStrat('orbital-380mm-he-barrage', 'standard');
+    const barrageUrban = scoreStrat('orbital-380mm-he-barrage', 'urban_jungle');
+    assert.ok(
+      (barrageUrban.slots.stratagem1?.score ?? 0) <
+        (barrageStd.slots.stratagem1?.score ?? 0) - 1.5
+    );
+    assert.ok(barrageUrban.synergyNotesRu.some((n) => n.includes('Город / Джунгли')));
+
+    const eagle500Std = scoreStrat('eagle-500kg-bomb', 'standard');
+    const eagle500Urban = scoreStrat('eagle-500kg-bomb', 'urban_jungle');
+    assert.ok(
+      (eagle500Urban.slots.stratagem1?.score ?? 0) <
+        (eagle500Std.slots.stratagem1?.score ?? 0) - 1.5
+    );
+
+    const sentryStd = scoreStrat('a-ac-8-autocannon-sentry', 'standard');
+    const sentryUrban = scoreStrat('a-ac-8-autocannon-sentry', 'urban_jungle');
+    assert.ok(
+      (sentryUrban.slots.stratagem1?.score ?? 0) >
+        (sentryStd.slots.stratagem1?.score ?? 0) + 1.0
+    );
+
+    const exoStd = scoreStrat('exo-49-emancipator-exosuit', 'standard');
+    const exoUrban = scoreStrat('exo-49-emancipator-exosuit', 'urban_jungle');
+    assert.ok(
+      (exoUrban.slots.stratagem1?.score ?? 0) >
+        (exoStd.slots.stratagem1?.score ?? 0) + 1.0
     );
   });
 });

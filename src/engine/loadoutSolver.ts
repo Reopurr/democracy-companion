@@ -8,8 +8,11 @@ import {
   WARBOND_STRATAGEM_ITEM_BY_STRATAGEM_ID,
 } from '@/data/warbonds';
 import type {
+  BiomeId,
   DifficultyTier,
   FactionId,
+  FreshLoadoutOptions,
+  FreshLoadoutResult,
   LanguageMode,
   LoadoutRequest,
   LoadoutResult,
@@ -583,6 +586,175 @@ const HEAVY_AT_STRATS = new Set([
   'bom-30-stone-burner',
 ]);
 
+const ANCHOR_TANK_STRATS = new Set(['td-220-bastion-mk-xvi']);
+
+const ANCHOR_EXOSUIT_STRATS = new Set([
+  'exo-49-emancipator-exosuit',
+  'exo-45-patriot-exosuit',
+  'exo-51-lumberer',
+  'exo-55-breakthrough',
+]);
+
+const ANCHOR_FRV_STRATS = new Set([
+  'm-102-fast-recon-vehicle',
+  'm-103-supply-frv',
+]);
+
+const ANCHOR_SHIELD_STRATS = new Set([
+  'sh-20-ballistic-shield-backpack',
+  'sh-51-directional-shield',
+]);
+
+const ANCHOR_HUNGRY_SUPPORT_STRATS = new Set([
+  'gl-21-grenade-launcher',
+  'gl-28-belt-fed-launcher',
+  'mg-206-heavy-machine-gun',
+  'rs-422-railgun',
+  'mg-43-machine-gun',
+  'm-105-stalwart',
+  'm-1000-maxigun',
+  'apw-1-anti-materiel-rifle',
+  'gl-52-de-escalator',
+  'plas-45-epoch',
+]);
+
+const ANCHOR_FLAMER_STRATS = new Set([
+  'flam-40-flamethrower',
+  'b-flam-80-cremator',
+]);
+
+const ANCHOR_AIRBURST_ID = 'rl-77-airburst-rocket-launcher';
+
+const TANK_AUTONOMOUS_PRIMARIES = new Set([
+  'las-17-double-edge-sickle',
+  'las-16-sickle',
+  'las-5-scythe',
+  'las-16-trident',
+  'arc-12-blitzer',
+  'las-22-shear',
+  'ce-96-lasgun',
+]);
+
+const SHIELD_ONE_HANDED_SECONDARIES = new Set([
+  'las-58-talon',
+  'p-4-senator',
+  'p-113-verdict',
+  'p-19-redeemer',
+  'p-69-veto',
+  'p-40k-bolt-pistol',
+]);
+
+const SHIELD_PRIORITY_NO_BACKPACK_SUPPORTS = new Set([
+  'las-99-quasar-cannon',
+  'eat-17-expendable-anti-tank',
+  'mls-4x-commando',
+  'apw-1-anti-materiel-rifle',
+  'las-98-laser-cannon',
+  'mg-206-heavy-machine-gun',
+]);
+
+const HEAT_LASER_STRATS = new Set([
+  'las-99-quasar-cannon',
+  'las-98-laser-cannon',
+  'las-44-nova',
+  'ax-las-5-guard-dog-rover',
+  'a-las-98-laser-sentry',
+]);
+
+const HEAT_LASER_EQUIPMENT = new Set([
+  'las-5-scythe',
+  'las-16-sickle',
+  'las-17-double-edge-sickle',
+  'las-16-trident',
+  'las-22-shear',
+  'ce-96-lasgun',
+  'las-58-talon',
+  'las-7-dagger',
+]);
+
+const URBAN_HEAVY_PENALTY_MAP: Record<string, number> = {
+  'orbital-380mm-he-barrage': -2.2,
+  'orbital-120mm-he-barrage': -2.0,
+  'orbital-walking-barrage': -2.0,
+  'orbital-napalm-barrage': -2.0,
+  'eagle-500kg-bomb': -2.0,
+  'eagle-cluster-bomb': -2.0,
+  'orbital-airburst-strike': -1.8,
+  'eagle-airstrike': -1.8,
+  'eagle-napalm-airstrike': -1.8,
+  'eagle-gas-airstrike': -1.8,
+  'eagle-110mm-rocket-pods': -1.8,
+  'orbital-precision-strike': -1.2,
+  'orbital-railcannon-strike': -1.0,
+  'orbital-laser': -1.0,
+};
+
+const URBAN_LIGHT_PENALTY_STRATS = new Set([
+  'eagle-strafing-run',
+  'orbital-gas-strike',
+  'orbital-gatling-barrage',
+]);
+
+const DRONE_BACKPACK_STRATS = new Set([
+  'ax-ar-23-guard-dog',
+  'ax-las-5-guard-dog-rover',
+  'ax-tx-13-guard-dog-dog-breath',
+  'ax-arc-3-guard-dog-k-9',
+  'ax-flam-75-guard-dog-hot-dog',
+]);
+
+const URBAN_GAS_BONUS_STRATS = new Set([
+  'tx-41-sterilizer',
+  'md-8-gas-mines',
+]);
+
+const HOT_KINETIC_SENTRIES_AND_DRONES = new Set([
+  'ax-ar-23-guard-dog',
+  'a-mg-43-machine-gun-sentry',
+  'a-g-16-gatling-sentry',
+  'a-ac-8-autocannon-sentry',
+  'a-mls-4x-rocket-sentry',
+]);
+
+const FRESH_UNSUITABLE_ILLUMINATE = new Set([
+  'flam-40-flamethrower',
+  'b-flam-80-cremator',
+  'a-flam-40-flame-sentry',
+  'ax-flam-75-guard-dog-hot-dog',
+]);
+
+const FRESH_UNSUITABLE_AUTOMATONS = new Set([
+  'flam-40-flamethrower',
+  'b-flam-80-cremator',
+  'tx-41-sterilizer',
+  'a-flam-40-flame-sentry',
+  'a-arc-3-tesla-tower',
+  'ax-tx-13-guard-dog-dog-breath',
+  'ax-flam-75-guard-dog-hot-dog',
+  'cqc-1-one-true-flag',
+  'cqc-9-defoliation-tool',
+]);
+
+const FRESH_HEAVY_OR_FRV_VEHICLES = new Set([
+  'td-220-bastion-mk-xvi',
+  'm-102-fast-recon-vehicle',
+  'm-103-supply-frv',
+]);
+
+const BIOME_LABEL_RU: Record<BiomeId, string> = {
+  standard: 'Обычная',
+  urban_jungle: 'Город / Джунгли',
+  cold: 'Холодная',
+  hot: 'Жаркая',
+};
+
+const BIOME_LABEL_EN: Record<BiomeId, string> = {
+  standard: 'Standard',
+  urban_jungle: 'Urban / Jungle',
+  cold: 'Cold',
+  hot: 'Hot',
+};
+
 const DIFFICULTY_LABEL_RU: Record<DifficultyTier, string> = {
   d1_d4: 'D1–D4 (Лёгкая / Средняя)',
   d5_d7: 'D5–D7 (Высокая)',
@@ -789,12 +961,134 @@ function scoreItemBase(
     isDoubleEdgeSickle?: boolean;
     heatNoMagPrimary?: boolean;
     hasGasArmor?: boolean;
+    activeAnchorId?: string | null;
+    oneHandedPrimary?: boolean;
   }
 ): number {
   const base = item.factionRatings?.[request.faction] ?? 5;
   const missionMod = item.missionModifiers?.[request.missionType] ?? 0;
   let score = base + missionMod + scoreTagsForContext(item.tags, request);
   const difficulty = request.difficulty ?? 'd8_d10';
+  const biome = request.biome ?? 'standard';
+  const anchorId = extra?.activeAnchorId ?? null;
+
+  // Biome modifiers for equipment
+  if (biome === 'cold') {
+    if (HEAT_LASER_EQUIPMENT.has(item.id)) score += 1.5;
+  } else if (biome === 'hot') {
+    if (HEAT_LASER_EQUIPMENT.has(item.id)) {
+      score -= 1.5;
+    } else if (item.type === 'primary' || item.type === 'secondary') {
+      score += 0.6;
+    }
+    if (item.id === 'booster-stamina-enhancement') score += 1.8;
+    if (item.type === 'armor' && item.armorPassive?.id === 'oxygenator') {
+      score += 0.6;
+    }
+  } else if (biome === 'urban_jungle') {
+    if (item.id === 'g-4-gas') score += 1.0;
+  }
+
+  // Anchor adaptations for equipment
+  if (anchorId) {
+    const passiveId = item.armorPassive?.id ?? '';
+    if (ANCHOR_TANK_STRATS.has(anchorId)) {
+      if (item.type === 'primary' && TANK_AUTONOMOUS_PRIMARIES.has(item.id)) {
+        score += 2.6;
+      } else if (item.type === 'secondary') {
+        if (item.id === 'las-58-talon' || item.id === 'gp-20-ultimatum') {
+          score += 2.2;
+        } else if (item.id === 'las-7-dagger' || item.id === 'p-34-breacher') {
+          score += 1.6;
+        }
+      } else if (item.type === 'armor') {
+        if (request.faction === 'automatons') {
+          if (passiveId === 'fortified') score += 2.6;
+          else if (passiveId === 'med_kit') score += 1.5;
+          else if (passiveId === 'kdm') score += 1.2;
+        } else if (request.faction === 'terminids') {
+          if (passiveId === 'med_kit' || passiveId === 'scout') score += 2.2;
+          else if (passiveId === 'kdm') score += 1.2;
+        } else {
+          if (passiveId === 'med_kit') score += 1.8;
+          else if (passiveId === 'fortified' || passiveId === 'scout') score += 1.4;
+        }
+      }
+    } else if (ANCHOR_EXOSUIT_STRATS.has(anchorId)) {
+      if (item.type === 'primary' && HEAT_NO_MAG_PRIMARIES.has(item.id)) {
+        score += 0.8;
+      } else if (item.type === 'secondary' && item.id === 'las-58-talon') {
+        score += 0.8;
+      }
+    } else if (ANCHOR_FRV_STRATS.has(anchorId)) {
+      if (item.type === 'armor') {
+        if (passiveId === 'kdm') score += 2.5;
+        else if (passiveId === 'scout') score += 1.4;
+        else if (passiveId === 'med_kit') score += 1.2;
+        if (item.armorClass === 'light') score += 0.8;
+      } else if (
+        item.type === 'booster' &&
+        (item.id === 'booster-frv-gunner' ||
+          item.id === 'booster-frv-incinerator' ||
+          item.id === 'booster-frv-supply')
+      ) {
+        score += 1.2;
+      }
+    } else if (ANCHOR_SHIELD_STRATS.has(anchorId)) {
+      if (item.type === 'primary' && ONE_HANDED_PRIMARIES.has(item.id)) {
+        score += 4.5;
+      } else if (
+        item.type === 'secondary' &&
+        SHIELD_ONE_HANDED_SECONDARIES.has(item.id)
+      ) {
+        score += extra?.oneHandedPrimary ? 3.5 : 5.0;
+      } else if (item.type === 'armor') {
+        if (passiveId === 'gunslinger') score += 1.5;
+        else if (
+          passiveId === 'fortified' ||
+          passiveId === 'heavy_fortress' ||
+          passiveId === 'ballistic_padding'
+        ) {
+          score += 1.2;
+        }
+      }
+    } else if (ANCHOR_HUNGRY_SUPPORT_STRATS.has(anchorId)) {
+      if (item.type === 'armor') {
+        if (passiveId === 'fortified' || passiveId === 'peak_physique') {
+          score += 2.4;
+        } else if (passiveId === 'engineering_kit' || passiveId === 'true_grit') {
+          score += 2.2;
+        }
+      } else if (
+        anchorId === 'gl-21-grenade-launcher' ||
+        anchorId === 'gl-28-belt-fed-launcher'
+      ) {
+        if (item.type === 'grenade' && item.id === 'g-123-thermite') score += 1.5;
+        if (item.type === 'secondary' && item.id === 'gp-20-ultimatum') score += 1.5;
+      }
+    } else if (ANCHOR_FLAMER_STRATS.has(anchorId)) {
+      if (item.type === 'armor') {
+        if (passiveId === 'inflammable') score += 5.0;
+        else if (MULTI_ELEMENTAL_PASSIVES.has(passiveId)) score += 2.0;
+      } else if (item.type === 'grenade') {
+        if (item.id === 'g-123-thermite') score += 2.2;
+        else if (item.id === 'g-17-giga-grenade' || item.id === 'g-60-anti-tank-seeker') {
+          score += 1.5;
+        }
+      } else if (item.type === 'secondary' && item.id === 'gp-20-ultimatum') {
+        score += 2.2;
+      }
+    } else if (anchorId === ANCHOR_AIRBURST_ID) {
+      if (item.type === 'grenade') {
+        if (AT_POCKET_GRENADES.has(item.id)) score += 2.5;
+        if (hasTag(item.tags, 'close_range_safe')) score -= 2.0;
+      } else if (item.type === 'secondary' && AT_POCKET_SECONDARIES.has(item.id)) {
+        score += 2.0;
+      } else if (item.type === 'armor' && BLAST_RESIST_PASSIVES.has(passiveId)) {
+        score += 1.8;
+      }
+    }
+  }
 
   if (item.type === 'primary') {
     if (item.id === 'las-17-double-edge-sickle' && !extra?.hasInflammableArmor) {
@@ -971,12 +1265,14 @@ function scoreStratagem(
   strat: Stratagem,
   request: LoadoutRequest,
   profile: UserProfile,
-  context: EquipmentContext
+  context: EquipmentContext,
+  activeAnchorId: string | null = null
 ): number {
   const base = strat.factionRatings[request.faction] ?? 5;
   const missionMod = strat.missionModifiers?.[request.missionType] ?? 0;
   const effectiveTags = getEffectiveStratagemTags(strat, request.faction);
   let score = base + missionMod + scoreTagsForContext(effectiveTags, request);
+  const biome = request.biome ?? 'standard';
 
   const hangarTier = getShipTier(profile, 'hangar');
   const roboticsTier = getShipTier(profile, 'robotics');
@@ -1606,6 +1902,184 @@ function scoreStratagem(
     }
   }
 
+  // Biome modifiers for stratagems
+  if (biome === 'urban_jungle') {
+    const heavyPenalty = URBAN_HEAVY_PENALTY_MAP[strat.id];
+    if (heavyPenalty !== undefined) {
+      score += heavyPenalty;
+    } else if (URBAN_LIGHT_PENALTY_STRATS.has(strat.id)) {
+      score -= 0.5;
+    }
+    if (hasTag(effectiveTags, 'sentry') && !hasTag(effectiveTags, 'emplacement')) {
+      if (MORTAR_SENTRIES.has(strat.id)) {
+        if (strat.id === 'a-m-12-mortar-sentry') score -= 0.8;
+        else if (strat.id === 'a-gm-17-gas-mortar-sentry') score -= 0.4;
+        else score += 0.2;
+      } else {
+        score += 1.5;
+      }
+    }
+    if (ANCHOR_EXOSUIT_STRATS.has(strat.id)) {
+      score += 1.3;
+    }
+    if (strat.id === 'ax-tx-13-guard-dog-dog-breath') {
+      score += 1.2;
+    } else if (
+      DRONE_BACKPACK_STRATS.has(strat.id) ||
+      URBAN_GAS_BONUS_STRATS.has(strat.id)
+    ) {
+      score += 1.0;
+    }
+  } else if (biome === 'cold') {
+    if (HEAT_LASER_STRATS.has(strat.id)) {
+      score += 1.6;
+    }
+  } else if (biome === 'hot') {
+    if (HEAT_LASER_STRATS.has(strat.id)) {
+      score -= 1.8;
+    } else if (
+      isSupportWeaponStratagem(strat) ||
+      HOT_KINETIC_SENTRIES_AND_DRONES.has(strat.id)
+    ) {
+      score += 0.6;
+    }
+  }
+
+  // Anchor adaptations for remaining 3 stratagems
+  if (activeAnchorId && strat.id !== activeAnchorId) {
+    if (ANCHOR_TANK_STRATS.has(activeAnchorId)) {
+      if (strat.id === 'las-99-quasar-cannon') score += 2.2;
+      else if (strat.id === 'eat-17-expendable-anti-tank') score += 2.0;
+      else if (
+        strat.id === 'gr-8-recoilless-rifle' ||
+        strat.id === 'mls-4x-commando'
+      ) {
+        score += 1.6;
+      } else if (
+        strat.id === 'orbital-gas-strike' ||
+        strat.id === 'eagle-strafing-run'
+      ) {
+        score += 2.0;
+      } else if (strat.id === 'eagle-napalm-airstrike') {
+        score += 1.6;
+      } else if (strat.id === 'eagle-gas-airstrike') {
+        score += 1.5;
+      } else if (strat.id === 'orbital-laser') {
+        score += 2.2;
+      } else if (strat.id === 'sh-32-shield-generator-pack') {
+        score += 2.4;
+      }
+      if (hasTag(effectiveTags, 'emplacement')) score -= 3.5;
+    } else if (ANCHOR_EXOSUIT_STRATS.has(activeAnchorId)) {
+      if (strat.id === 'eat-17-expendable-anti-tank') score += 2.2;
+      else if (
+        strat.id === 'orbital-gas-strike' ||
+        strat.id === 'orbital-gatling-barrage' ||
+        strat.id === 'eagle-strafing-run' ||
+        strat.id === 'mls-4x-commando'
+      ) {
+        score += 2.0;
+      } else if (strat.id === 'a-mg-43-machine-gun-sentry') {
+        score += 1.4;
+      } else if (strat.id === 'orbital-precision-strike') {
+        score += 1.2;
+      }
+      if (hasTag(effectiveTags, 'emplacement')) score -= 1.5;
+    } else if (ANCHOR_FRV_STRATS.has(activeAnchorId)) {
+      if (strat.id === 'eagle-strafing-run') score += 1.8;
+      else if (
+        strat.id === 'eagle-airstrike' ||
+        strat.id === 'orbital-gas-strike'
+      ) {
+        score += 1.5;
+      } else if (
+        strat.id === 'eagle-500kg-bomb' ||
+        strat.id === 'orbital-precision-strike'
+      ) {
+        score += 1.4;
+      } else if (
+        strat.id === 'orbital-gatling-barrage' ||
+        strat.id === 'orbital-laser'
+      ) {
+        score += 1.2;
+      }
+      if (isSupportWeaponStratagem(strat)) {
+        score += 1.4;
+        if (
+          strat.id === 'eat-17-expendable-anti-tank' ||
+          strat.id === 'mls-4x-commando' ||
+          strat.id === 'las-99-quasar-cannon'
+        ) {
+          score += 0.6;
+        }
+      }
+      if (hasTag(effectiveTags, 'emplacement')) score -= 3.5;
+      if (MINES_STRATS.has(strat.id)) score -= 2.0;
+    } else if (ANCHOR_SHIELD_STRATS.has(activeAnchorId)) {
+      if (SHIELD_PRIORITY_NO_BACKPACK_SUPPORTS.has(strat.id)) {
+        score += 2.4;
+      } else if (
+        isSupportWeaponStratagem(strat) &&
+        !hasTag(effectiveTags, 'backpack')
+      ) {
+        score += 1.2;
+      }
+    } else if (ANCHOR_HUNGRY_SUPPORT_STRATS.has(activeAnchorId)) {
+      if (strat.id === 'b-1-supply-pack') {
+        score += request.missionType === 'defense' ? 8.2 : 5.2;
+      }
+    } else if (ANCHOR_FLAMER_STRATS.has(activeAnchorId)) {
+      if (
+        strat.id === 'lift-850-jump-pack' ||
+        strat.id === 'lift-182-warp-pack' ||
+        strat.id === 'sh-32-shield-generator-pack'
+      ) {
+        score += 3.2;
+      } else if (strat.id === 'lift-860-hover-pack') {
+        score += 2.4;
+      } else if (strat.id === 'eat-17-expendable-anti-tank') {
+        score += 2.2;
+      } else if (strat.id === 'eagle-500kg-bomb') {
+        score += 2.0;
+      } else if (strat.id === 'mls-4x-commando') {
+        score += 1.8;
+      } else if (strat.id === 'orbital-railcannon-strike') {
+        score += 1.5;
+      } else if (strat.id === 'orbital-precision-strike') {
+        score += 1.4;
+      }
+    } else if (activeAnchorId === ANCHOR_AIRBURST_ID) {
+      if (strat.id === 'e-at-12-anti-tank-emplacement') score += 2.5;
+      else if (strat.id === 'a-mls-4x-rocket-sentry') score += 2.4;
+      else if (strat.id === 'a-ac-8-autocannon-sentry') score += 2.2;
+      else if (
+        strat.id === 'orbital-precision-strike' ||
+        strat.id === 'eagle-500kg-bomb'
+      ) {
+        score += 2.0;
+      } else if (strat.id === 'orbital-railcannon-strike') {
+        score += 1.6;
+      } else if (
+        strat.id === 'eat-17-expendable-anti-tank' ||
+        strat.id === 'mls-4x-commando'
+      ) {
+        score += 1.5;
+      } else if (strat.id === 'eagle-110mm-rocket-pods') {
+        score += 1.4;
+      }
+    }
+  }
+
+  // Soft freshness penalty for off-meta rotation
+  if (
+    request.softPenalizeIds &&
+    request.softPenalizeIds.length > 0 &&
+    strat.id !== activeAnchorId &&
+    request.softPenalizeIds.includes(strat.id)
+  ) {
+    score -= request.softPenaltyWeight ?? 1.5;
+  }
+
   return score;
 }
 
@@ -1869,6 +2343,54 @@ function evaluateComboScore(
   return total;
 }
 
+function getAnchorSynergyCandidateIds(anchorId: string | null): string[] {
+  if (!anchorId) return [];
+  if (ANCHOR_HUNGRY_SUPPORT_STRATS.has(anchorId)) {
+    return ['b-1-supply-pack'];
+  }
+  if (ANCHOR_TANK_STRATS.has(anchorId)) {
+    return [
+      'sh-32-shield-generator-pack',
+      'orbital-laser',
+      'orbital-gas-strike',
+      'eagle-strafing-run',
+      'las-99-quasar-cannon',
+      'eat-17-expendable-anti-tank',
+    ];
+  }
+  if (ANCHOR_FLAMER_STRATS.has(anchorId)) {
+    return [
+      'lift-850-jump-pack',
+      'lift-182-warp-pack',
+      'sh-32-shield-generator-pack',
+      'eagle-500kg-bomb',
+      'eat-17-expendable-anti-tank',
+    ];
+  }
+  if (anchorId === ANCHOR_AIRBURST_ID) {
+    return [
+      'e-at-12-anti-tank-emplacement',
+      'a-mls-4x-rocket-sentry',
+      'a-ac-8-autocannon-sentry',
+      'orbital-precision-strike',
+      'eagle-500kg-bomb',
+    ];
+  }
+  if (ANCHOR_SHIELD_STRATS.has(anchorId)) {
+    return [...SHIELD_PRIORITY_NO_BACKPACK_SUPPORTS];
+  }
+  if (ANCHOR_EXOSUIT_STRATS.has(anchorId)) {
+    return [
+      'eat-17-expendable-anti-tank',
+      'orbital-gas-strike',
+      'orbital-gatling-barrage',
+      'eagle-strafing-run',
+      'mls-4x-commando',
+    ];
+  }
+  return [];
+}
+
 function pickOptimalStratagemCombo(
   pool: Stratagem[],
   stratScores: Map<string, number>,
@@ -1876,7 +2398,8 @@ function pickOptimalStratagemCombo(
   request: LoadoutRequest,
   profile: UserProfile,
   context: EquipmentContext,
-  fixedBySlot: Partial<Record<LoadoutSlotKey, Stratagem>>
+  fixedBySlot: Partial<Record<LoadoutSlotKey, Stratagem>>,
+  activeAnchorId: string | null = null
 ): Stratagem[] {
   const fixedList: Stratagem[] = [];
   const fixedIds = new Set<string>();
@@ -1951,6 +2474,13 @@ function pickOptimalStratagemCombo(
       candidateMap.set(s.id, s);
     }
   }
+  const anchorSynergyIds = getAnchorSynergyCandidateIds(activeAnchorId);
+  if (anchorSynergyIds.length > 0) {
+    for (const id of anchorSynergyIds) {
+      const match = sortedPool.find((x) => x.id === id);
+      if (match) candidateMap.set(match.id, match);
+    }
+  }
   for (const s of sortedPool) {
     if (candidateMap.size >= 28) break;
     candidateMap.set(s.id, s);
@@ -1978,10 +2508,15 @@ function pickOptimalStratagemCombo(
   let emplacements = current.filter((s) => hasTag(s.tags, 'emplacement')).length;
   let sentries = current.filter((s) => hasTag(s.tags, 'sentry')).length;
 
-  const hasAnySupportInPool = pool.some(isSupportWeaponStratagem);
+  const hasCompatibleSupportInPool = sortedPool.some(
+    (s) =>
+      isSupportWeaponStratagem(s) &&
+      !(backpacks >= 1 && hasTag(s.tags, 'backpack')) &&
+      isValidStratagemCombo([...fixedList, s], request, profile)
+  );
   const requireSupportWeapon =
     request.missionType === 'standard' &&
-    hasAnySupportInPool &&
+    hasCompatibleSupportInPool &&
     totalSupports === 0 &&
     remainingNeeded > 0;
 
@@ -2134,7 +2669,7 @@ function pickOptimalStratagemCombo(
           if (!isValidStratagemCombo(trial, request, profile)) continue;
           if (
             request.missionType === 'standard' &&
-            hasAnySupportInPool &&
+            hasCompatibleSupportInPool &&
             !trial.some(isSupportWeaponStratagem)
           ) {
             continue;
@@ -2164,7 +2699,7 @@ function pickOptimalStratagemCombo(
   const greedy = [...fixedList];
   if (
     request.missionType === 'standard' &&
-    hasAnySupportInPool &&
+    hasCompatibleSupportInPool &&
     !greedy.some(isSupportWeaponStratagem) &&
     greedy.length < targetCount
   ) {
@@ -2363,12 +2898,15 @@ export function solveLoadout(
   profile: UserProfile,
   languageMode: LanguageMode = 'en-ru'
 ): LoadoutResult {
+  const effectiveBiome: BiomeId = request.biome ?? 'standard';
   const effectiveRequest: LoadoutRequest = {
     ...request,
     difficulty: request.difficulty ?? 'd8_d10',
+    biome: effectiveBiome,
   };
   const unlockedItems = getUnlockedItemSet(profile);
   const unlockedStrats = getUnlockedStratagemSet(profile);
+  const excludedSet = new Set(effectiveRequest.excludedStratagemIds ?? []);
   const overrides = effectiveRequest.overrides ?? {};
   const takenBoosters = new Set(effectiveRequest.takenBoosters);
 
@@ -2377,10 +2915,19 @@ export function solveLoadout(
     ? []
     : FULL_ITEM_POOL.filter((i) => !unlockedItems.has(i.id));
 
-  const unlockedStratPool = STRATAGEMS.filter((s) => unlockedStrats.has(s.id));
+  const unlockedStratPool = STRATAGEMS.filter(
+    (s) => unlockedStrats.has(s.id) && !excludedSet.has(s.id)
+  );
   const lockedStratPool = profile.unlockAll
     ? []
-    : STRATAGEMS.filter((s) => !unlockedStrats.has(s.id));
+    : STRATAGEMS.filter(
+        (s) => !unlockedStrats.has(s.id) && !excludedSet.has(s.id)
+      );
+
+  const activeAnchor = effectiveRequest.anchorStratagemId
+    ? unlockedStratPool.find((s) => s.id === effectiveRequest.anchorStratagemId) ?? null
+    : null;
+  const activeAnchorId = activeAnchor?.id ?? null;
 
   const primaries = unlockedEquipment.filter((i) => i.type === 'primary');
   const secondaries = unlockedEquipment.filter((i) => i.type === 'secondary');
@@ -2408,19 +2955,25 @@ export function solveLoadout(
     (a) => a.armorPassive?.id === 'inflammable'
   );
   const primaryScoreFn = (item: WarbondItem) =>
-    scoreItemBase(item, effectiveRequest, { hasInflammableArmor });
+    scoreItemBase(item, effectiveRequest, { hasInflammableArmor, activeAnchorId });
   const primary = pickItem(primaries, overrides.primary, primaryScoreFn);
   const explosivePrimary = hasTag(primary?.tags, 'explosive_primary');
+  const oneHandedPrimary = Boolean(primary && ONE_HANDED_PRIMARIES.has(primary.id));
   const isDoubleEdgeSickle = primary?.id === 'las-17-double-edge-sickle';
   const heatNoMagPrimary = Boolean(primary && HEAT_NO_MAG_PRIMARIES.has(primary.id));
 
-  // Step 2: Secondary (aware of explosivePrimary safety rule)
+  // Step 2: Secondary (aware of explosivePrimary safety rule & oneHandedPrimary for shield anchors)
   const secondaryScoreFn = (item: WarbondItem) =>
-    scoreItemBase(item, effectiveRequest, { explosivePrimary });
+    scoreItemBase(item, effectiveRequest, {
+      explosivePrimary,
+      oneHandedPrimary,
+      activeAnchorId,
+    });
   const secondary = pickItem(secondaries, overrides.secondary, secondaryScoreFn);
 
   // Step 3: Grenade
-  const grenadeScoreFn = (item: WarbondItem) => scoreItemBase(item, effectiveRequest);
+  const grenadeScoreFn = (item: WarbondItem) =>
+    scoreItemBase(item, effectiveRequest, { activeAnchorId });
   const grenade = pickItem(grenades, overrides.grenade, grenadeScoreFn);
 
   // Step 4: Armor (aware of explosivePrimary, Double-Edge Sickle, and heat-primary Siege-Ready rule)
@@ -2429,13 +2982,18 @@ export function solveLoadout(
       explosivePrimary,
       isDoubleEdgeSickle,
       heatNoMagPrimary,
+      activeAnchorId,
     });
   const armor = pickItem(armors, overrides.armor, armorScoreFn);
 
   // Step 5: Booster (excluding takenBoosters; Vitality boosts Double-Edge Sickle & gas armor)
   const hasGasArmor = armor?.armorPassive?.id === 'advanced_filtration';
   const boosterScoreFn = (item: WarbondItem) =>
-    scoreItemBase(item, effectiveRequest, { isDoubleEdgeSickle, hasGasArmor });
+    scoreItemBase(item, effectiveRequest, {
+      isDoubleEdgeSickle,
+      hasGasArmor,
+      activeAnchorId,
+    });
   const booster = pickItem(availableBoosters, overrides.booster, boosterScoreFn);
 
   // Step 6: Pass 2 — Stratagems with hard constraints & reactive equipment context
@@ -2457,7 +3015,7 @@ export function solveLoadout(
         !hasTag(primary.tags, 'anti_tank')
     ),
     spawnerPrimary: Boolean(primary && hasTag(primary.tags, 'spawner')),
-    oneHandedPrimary: Boolean(primary && ONE_HANDED_PRIMARIES.has(primary.id)),
+    oneHandedPrimary,
     ammoHungryPrimary: Boolean(primary && AMMO_HUNGRY_PRIMARIES.has(primary.id)),
     strongOneHandedSecondary: Boolean(
       secondary && STRONG_ONE_HANDED_SECONDARIES.has(secondary.id)
@@ -2479,16 +3037,20 @@ export function solveLoadout(
   for (const s of STRATAGEMS) {
     stratScores.set(
       s.id,
-      scoreStratagem(s, effectiveRequest, profile, equipmentContext)
+      scoreStratagem(s, effectiveRequest, profile, equipmentContext, activeAnchorId)
     );
   }
 
   const fixedBySlot: Partial<Record<LoadoutSlotKey, Stratagem>> = {};
+  if (activeAnchor) {
+    fixedBySlot.stratagem1 = activeAnchor;
+  }
   for (const key of STRATAGEM_SLOT_KEYS) {
+    if (activeAnchor && key === 'stratagem1') continue;
     const ovId = overrides[key];
     if (!ovId) continue;
     const found = unlockedStratPool.find((s) => s.id === ovId);
-    if (found) fixedBySlot[key] = found;
+    if (found && found.id !== activeAnchorId) fixedBySlot[key] = found;
   }
 
   const equipmentTags = new Set<RoleTag>();
@@ -2504,7 +3066,8 @@ export function solveLoadout(
     effectiveRequest,
     profile,
     equipmentContext,
-    fixedBySlot
+    fixedBySlot,
+    activeAnchorId
   );
 
   // Preserve exact slot assignment for manually overridden stratagem slots
@@ -2667,6 +3230,7 @@ export function solveLoadout(
       subtitleRu: chosen.notesRu,
       alternatives,
       upgradeHint: assignedUpgradeHints[idx],
+      isAnchor: Boolean(activeAnchor && chosen.id === activeAnchor.id),
     };
   });
 
@@ -2683,6 +3247,38 @@ export function solveLoadout(
   const isEnOnly = languageMode === 'en';
   const itemLabel = (item: { nameEn: string; nameRu: string }): string =>
     isRuOnly ? item.nameRu : item.nameEn;
+
+  if (activeAnchor) {
+    synergyNotesRu.push(
+      isEnOnly
+        ? `Build adapted around anchor: ${itemLabel(activeAnchor)}.`
+        : `Сборка адаптирована вокруг якоря: ${itemLabel(activeAnchor)}.`
+    );
+  }
+
+  if (effectiveBiome === 'urban_jungle') {
+    synergyNotesRu.push(
+      isEnOnly
+        ? 'Urban / Jungle: obstacles penalize barrages and Eagle bombs while boosting sentries, exosuits, gas, and drones.'
+        : 'Город / Джунгли: преграды штрафуют залпы и бомбы Орла, усиливая турели, экзокостюмы, газ и дронов.'
+    );
+  } else if (effectiveBiome === 'cold') {
+    synergyNotesRu.push(
+      isEnOnly
+        ? 'Cold planet: faster cooling boosts laser/heat weapons and Quasar.'
+        : isRuOnly
+          ? 'Холодная планета: ускоренное охлаждение усиливает лазерное оружие и Квазар.'
+          : 'Холодная планета: ускоренное охлаждение усиливает лазерное оружие и Quasar.'
+    );
+  } else if (effectiveBiome === 'hot') {
+    synergyNotesRu.push(
+      isEnOnly
+        ? 'Hot planet: faster overheat penalizes laser weapons, favoring ballistic options and Stamina Enhancement.'
+        : isRuOnly
+          ? 'Жаркая планета: перегрев штрафует лазерное оружие, усиливая баллистику и Выносливость.'
+          : 'Жаркая планета: перегрев штрафует лазерное оружие, усиливая баллистику и Stamina Enhancement.'
+    );
+  }
 
   const shipNotes: Array<{ priority: number; text: string }> = [];
 
@@ -3184,7 +3780,180 @@ export function solveLoadout(
     coverage,
     synergyNotesRu,
     warningsRu,
+    activeAnchorId,
   };
+}
+
+export function isBuildDefiningStratagem(s: Stratagem): boolean {
+  return (
+    hasTag(s.tags, 'exosuit') ||
+    isSupportWeaponStratagem(s) ||
+    hasTag(s.tags, 'backpack') ||
+    hasTag(s.tags, 'emplacement') ||
+    s.id === 'fx-12-shield-generator-relay' ||
+    COMBAT_SENTRIES.has(s.id) ||
+    MORTAR_SENTRIES.has(s.id) ||
+    s.id === 'a-arc-3-tesla-tower'
+  );
+}
+
+function isSuitableFreshAnchor(s: Stratagem, request: LoadoutRequest): boolean {
+  if (s.priorityTier === 'C') return false;
+  const rating = s.factionRatings[request.faction] ?? 5;
+  const missionMod = s.missionModifiers?.[request.missionType] ?? 0;
+  if (rating < 7 || rating + missionMod < 6) return false;
+
+  if (request.faction === 'illuminate' && FRESH_UNSUITABLE_ILLUMINATE.has(s.id)) {
+    return false;
+  }
+  if (request.faction === 'automatons' && FRESH_UNSUITABLE_AUTOMATONS.has(s.id)) {
+    return false;
+  }
+  if (
+    (request.missionType === 'eradicate' || request.missionType === 'blitz') &&
+    FRESH_HEAVY_OR_FRV_VEHICLES.has(s.id)
+  ) {
+    return false;
+  }
+  if (
+    request.missionType === 'blitz' &&
+    (hasTag(s.tags, 'emplacement') ||
+      s.id === 'fx-12-shield-generator-relay' ||
+      s.id === 'a-arc-3-tesla-tower')
+  ) {
+    return false;
+  }
+  if (
+    (request.missionType === 'standard' || request.missionType === 'blitz') &&
+    STATIC_AREA_DENIAL_STRATS.has(s.id)
+  ) {
+    return false;
+  }
+  if (request.missionType === 'defense' && ANCHOR_FRV_STRATS.has(s.id)) {
+    return false;
+  }
+  return true;
+}
+
+export function pickOffMetaAnchor(
+  request: LoadoutRequest,
+  profile: UserProfile,
+  options: FreshLoadoutOptions = {}
+): string | null {
+  const unlockedStrats = getUnlockedStratagemSet(profile);
+  const excludedSet = new Set(request.excludedStratagemIds ?? []);
+  const currentSet = new Set(options.currentStratagemIds ?? []);
+  const recentIds = options.recentAnchorIds ?? [];
+  const recentSet = new Set(recentIds);
+  const rng = options.rng ?? Math.random;
+
+  const baseCandidates = STRATAGEMS.filter(
+    (s) =>
+      unlockedStrats.has(s.id) &&
+      !excludedSet.has(s.id) &&
+      isBuildDefiningStratagem(s)
+  );
+  if (baseCandidates.length === 0) return null;
+
+  let pool = baseCandidates.filter(
+    (s) => !currentSet.has(s.id) && !recentSet.has(s.id)
+  );
+  if (pool.length === 0) {
+    const mostRecent = recentIds[0];
+    pool = baseCandidates.filter(
+      (s) => !currentSet.has(s.id) && s.id !== mostRecent
+    );
+  }
+  if (pool.length === 0) {
+    pool = baseCandidates.filter((s) => !currentSet.has(s.id));
+  }
+
+  let suitable = pool.filter((s) => isSuitableFreshAnchor(s, request));
+  if (suitable.length === 0) {
+    suitable = pool.filter(
+      (s) =>
+        s.priorityTier !== 'C' && (s.factionRatings[request.faction] ?? 5) >= 5
+    );
+  }
+  if (suitable.length === 0) return null;
+
+  const weighted = suitable.map((s) => {
+    const rating = s.factionRatings[request.faction] ?? 5;
+    const missionMod = s.missionModifiers?.[request.missionType] ?? 0;
+    const tierBonus =
+      s.priorityTier === 'A' ? 1.5 : s.priorityTier === 'B' ? 1.2 : 0.8;
+    const weight = Math.max(0.5, rating + missionMod - 5 + tierBonus);
+    return { id: s.id, weight };
+  });
+
+  const totalWeight = weighted.reduce((sum, w) => sum + w.weight, 0);
+  let r = rng() * totalWeight;
+  for (const w of weighted) {
+    r -= w.weight;
+    if (r <= 0) return w.id;
+  }
+  return weighted[weighted.length - 1].id;
+}
+
+export function solveFreshLoadout(
+  request: LoadoutRequest,
+  profile: UserProfile,
+  options: FreshLoadoutOptions = {},
+  languageMode: LanguageMode = 'en-ru'
+): FreshLoadoutResult {
+  const cleanOverrides: Partial<Record<LoadoutSlotKey, string>> = {
+    ...(request.overrides ?? {}),
+  };
+  for (const key of STRATAGEM_SLOT_KEYS) {
+    delete cleanOverrides[key];
+  }
+
+  const cleanRequest: LoadoutRequest = {
+    ...request,
+    overrides: cleanOverrides,
+    anchorStratagemId: null,
+    softPenalizeIds: undefined,
+    softPenaltyWeight: undefined,
+  };
+
+  let currentStratagemIds = options.currentStratagemIds;
+  if (!currentStratagemIds) {
+    const baseline = solveLoadout(cleanRequest, profile, languageMode);
+    currentStratagemIds = STRATAGEM_SLOT_KEYS.map((k) => baseline.slots[k]?.id).filter(
+      (id): id is string => Boolean(id)
+    );
+  }
+
+  const pickedAnchorId = pickOffMetaAnchor(cleanRequest, profile, {
+    ...options,
+    currentStratagemIds,
+  });
+
+  if (pickedAnchorId !== null) {
+    const result = solveLoadout(
+      {
+        ...cleanRequest,
+        anchorStratagemId: pickedAnchorId,
+        softPenalizeIds: currentStratagemIds,
+        softPenaltyWeight: 1.5,
+      },
+      profile,
+      languageMode
+    );
+    return { result, pickedAnchorId, usedFallback: false };
+  }
+
+  const result = solveLoadout(
+    {
+      ...cleanRequest,
+      anchorStratagemId: null,
+      softPenalizeIds: currentStratagemIds,
+      softPenaltyWeight: 3.5,
+    },
+    profile,
+    languageMode
+  );
+  return { result, pickedAnchorId: null, usedFallback: true };
 }
 
 export function formatLoadoutForClipboard(
@@ -3196,6 +3965,7 @@ export function formatLoadoutForClipboard(
   const difficultyRu = DIFFICULTY_LABEL_RU[result.request.difficulty ?? 'd8_d10'];
   const styleRu = PLAYSTYLE_LABEL_RU[result.request.playstyle];
   const gapRu = PARTY_GAP_LABEL_RU[result.request.partyGap];
+  const biome = result.request.biome ?? 'standard';
 
   const slotLabel = (slot: LoadoutSlotItem | null): string => {
     if (!slot) return '—';
@@ -3209,9 +3979,24 @@ export function formatLoadoutForClipboard(
     return `${idx + 1}. ${slotLabel(slot)}`;
   });
 
+  const metaParts = [styleRu, `Фокус пати: ${gapRu}`];
+  if (biome !== 'standard') {
+    metaParts.push(
+      `Биом: ${languageMode === 'en' ? BIOME_LABEL_EN[biome] : BIOME_LABEL_RU[biome]}`
+    );
+  }
+  if (result.activeAnchorId) {
+    const anchorSlot = STRATAGEM_SLOT_KEYS.map((k) => result.slots[k]).find(
+      (s) => s?.id === result.activeAnchorId
+    );
+    if (anchorSlot) {
+      metaParts.push(`Якорь: ${slotLabel(anchorSlot)}`);
+    }
+  }
+
   return [
     `[HD2 Билд] ${factionRu} | ${missionRu} | ${difficultyRu}`,
-    `Стиль: ${styleRu} | Фокус пати: ${gapRu}`,
+    `Стиль: ${metaParts.join(' | ')}`,
     '',
     `Основное: ${slotLabel(result.slots.primary)}`,
     `Доп.: ${slotLabel(result.slots.secondary)}`,

@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Anchor,
   ArrowUpRight,
   Check,
+  ChevronDown,
   Copy,
+  Dices,
   RotateCcw,
+  Search,
   Shield,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { BilingualLabel } from '@/components/common/BilingualLabel';
 import {
@@ -23,14 +28,17 @@ import {
 import { FACTION_META } from '@/data/constants';
 import { STRATAGEM_BY_ID, STRATAGEMS } from '@/data/stratagems';
 import { WARBOND_ITEM_BY_ID } from '@/data/warbonds';
+import { matchesStratagemQuery } from '@/engine/armoryHelpers';
 import {
   formatLoadoutForClipboard,
   isEqualAlternativeScore,
+  solveFreshLoadout,
   solveLoadout,
 } from '@/engine/loadoutSolver';
 import { useProfiles } from '@/store/ProfileContext';
 import type {
   ArmorClass,
+  BiomeId,
   DifficultyTier,
   FactionId,
   LanguageMode,
@@ -76,6 +84,37 @@ const DIFFICULTY_TIERS: Array<{
     hint: 'Плотные бричи и элитки · приоритет анти-брича и тяжёлого АТ',
   },
 ];
+
+const BIOME_OPTIONS: Array<{
+  id: BiomeId;
+  labelRu: string;
+  hintRu: string;
+}> = [
+  { id: 'standard', labelRu: 'Обычная', hintRu: '' },
+  {
+    id: 'urban_jungle',
+    labelRu: 'Город / Джунгли',
+    hintRu: 'Преграды штрафуют залпы и бомбы Орла · бонус турелям, мехам, газу и дронам',
+  },
+  {
+    id: 'cold',
+    labelRu: 'Холодная',
+    hintRu: 'Ускоренное охлаждение усиливает лазерное и тепловое оружие',
+  },
+  {
+    id: 'hot',
+    labelRu: 'Жаркая',
+    hintRu: 'Перегрев штрафует лазеры · бонус баллистике и Stamina Enhancement',
+  },
+];
+
+const CATEGORY_ORDER: StratagemCategory[] = ['support', 'offensive', 'defensive'];
+
+const CATEGORY_LABEL_RU: Record<StratagemCategory, string> = {
+  support: 'Поддержка',
+  offensive: 'Атака',
+  defensive: 'Оборона',
+};
 
 const PLAYSTYLES: Array<{
   id: PlaystyleId;
@@ -391,20 +430,94 @@ export function LoadoutShell() {
   const isRu = languageMode === 'ru';
   const { faction, missionType } = loadoutSelection;
   const [difficulty, setDifficulty] = useState<DifficultyTier>('d8_d10');
+  const [biome, setBiome] = useState<BiomeId>('standard');
   const [playstyle, setPlaystyle] = useState<PlaystyleId>('solo_carry');
   const [partyGap, setPartyGap] = useState<PartyGapModifier>('balanced');
   const [takenBoosters, setTakenBoosters] = useState<string[]>([]);
   const [overrides, setOverrides] = useState<Partial<Record<LoadoutSlotKey, string>>>({});
+  const [anchorStratagemId, setAnchorStratagemId] = useState<string | null>(null);
+  const [excludedStratagemIds, setExcludedStratagemIds] = useState<string[]>([]);
+  const [recentAnchorIds, setRecentAnchorIds] = useState<string[]>([]);
+  const [freshSoftPenalizeIds, setFreshSoftPenalizeIds] = useState<string[]>([]);
+  const [freshSoftPenaltyWeight, setFreshSoftPenaltyWeight] = useState<number>(1.5);
+  const [anchorMenuOpen, setAnchorMenuOpen] = useState(false);
+  const [anchorSearch, setAnchorSearch] = useState('');
   const [copied, setCopied] = useState(false);
+  const anchorMenuRef = useRef<HTMLDivElement>(null);
 
-  // Clear manual overrides when switching faction, missionType, or profile
+  // Clear manual overrides & soft freshness penalties when switching faction or missionType
   useEffect(() => {
     setOverrides({});
-  }, [faction, missionType, activeProfile.id]);
+    setFreshSoftPenalizeIds([]);
+  }, [faction, missionType]);
 
-  const unlockedStratagemsCount = STRATAGEMS.filter((s) =>
-    isStratagemUnlocked(s.id)
-  ).length;
+  // Reset session-scoped diversity state when switching profile
+  useEffect(() => {
+    setOverrides({});
+    setAnchorStratagemId(null);
+    setExcludedStratagemIds([]);
+    setRecentAnchorIds([]);
+    setFreshSoftPenalizeIds([]);
+    setAnchorMenuOpen(false);
+    setAnchorSearch('');
+  }, [activeProfile.id]);
+
+  // Close searchable anchor menu on outside click or Escape
+  useEffect(() => {
+    if (!anchorMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        anchorMenuRef.current &&
+        !anchorMenuRef.current.contains(e.target as Node)
+      ) {
+        setAnchorMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAnchorMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [anchorMenuOpen]);
+
+  const unlockedStratagems = useMemo(
+    () => STRATAGEMS.filter((s) => isStratagemUnlocked(s.id)),
+    [isStratagemUnlocked]
+  );
+  const unlockedStratagemsCount = unlockedStratagems.length;
+
+  const unlockedAvailableStratagems = useMemo(() => {
+    const excludedSet = new Set(excludedStratagemIds);
+    return unlockedStratagems.filter((s) => !excludedSet.has(s.id));
+  }, [unlockedStratagems, excludedStratagemIds]);
+
+  const canExcludeMore = unlockedAvailableStratagems.length > 4;
+
+  const formatStratName = (strat: { nameEn: string; nameRu: string }): string => {
+    if (languageMode === 'ru') return strat.nameRu;
+    if (languageMode === 'en') return strat.nameEn;
+    return `${strat.nameEn} · ${strat.nameRu}`;
+  };
+
+  const formatStratShort = (strat: { nameEn: string; nameRu: string }): string =>
+    isRu ? strat.nameRu : strat.nameEn;
+
+  const groupedAnchorOptions = useMemo(() => {
+    const filtered = unlockedAvailableStratagems.filter((s) =>
+      matchesStratagemQuery(s, anchorSearch)
+    );
+    return CATEGORY_ORDER.map((category) => ({
+      category,
+      labelRu: CATEGORY_LABEL_RU[category],
+      items: filtered
+        .filter((s) => s.category === category)
+        .sort((a, b) => formatStratShort(a).localeCompare(formatStratShort(b))),
+    })).filter((group) => group.items.length > 0);
+  }, [unlockedAvailableStratagems, anchorSearch, isRu]);
 
   const result = useMemo(
     () =>
@@ -413,10 +526,16 @@ export function LoadoutShell() {
           faction,
           missionType,
           difficulty,
+          biome,
           playstyle,
           partyGap,
           takenBoosters,
           overrides,
+          anchorStratagemId,
+          excludedStratagemIds,
+          softPenalizeIds:
+            freshSoftPenalizeIds.length > 0 ? freshSoftPenalizeIds : undefined,
+          softPenaltyWeight: freshSoftPenaltyWeight,
         },
         activeProfile,
         languageMode
@@ -425,14 +544,101 @@ export function LoadoutShell() {
       faction,
       missionType,
       difficulty,
+      biome,
       playstyle,
       partyGap,
       takenBoosters,
       overrides,
+      anchorStratagemId,
+      excludedStratagemIds,
+      freshSoftPenalizeIds,
+      freshSoftPenaltyWeight,
       activeProfile,
       languageMode,
     ]
   );
+
+  const activeAnchorStrat = result.activeAnchorId
+    ? STRATAGEM_BY_ID[result.activeAnchorId]
+    : undefined;
+
+  const clearStratagemOverrides = () => {
+    setOverrides((prev) => {
+      const next = { ...prev };
+      for (const key of STRATAGEM_SLOTS) {
+        delete next[key];
+      }
+      return next;
+    });
+  };
+
+  const handleSelectAnchor = (nextAnchorId: string | null) => {
+    setAnchorStratagemId(nextAnchorId);
+    setFreshSoftPenalizeIds([]);
+    clearStratagemOverrides();
+    setAnchorMenuOpen(false);
+    setAnchorSearch('');
+  };
+
+  const handleFreshLoadout = () => {
+    const currentIds = STRATAGEM_SLOTS.map((k) => result.slots[k]?.id).filter(
+      (id): id is string => Boolean(id)
+    );
+    const fresh = solveFreshLoadout(
+      {
+        faction,
+        missionType,
+        difficulty,
+        biome,
+        playstyle,
+        partyGap,
+        takenBoosters,
+        overrides,
+        excludedStratagemIds,
+      },
+      activeProfile,
+      {
+        currentStratagemIds: currentIds,
+        recentAnchorIds,
+      },
+      languageMode
+    );
+    clearStratagemOverrides();
+    setAnchorStratagemId(fresh.pickedAnchorId);
+    setFreshSoftPenalizeIds(currentIds);
+    setFreshSoftPenaltyWeight(fresh.usedFallback ? 3.5 : 1.5);
+    if (fresh.pickedAnchorId) {
+      setRecentAnchorIds((prev) =>
+        [fresh.pickedAnchorId!, ...prev.filter((id) => id !== fresh.pickedAnchorId)].slice(
+          0,
+          6
+        )
+      );
+    }
+    setAnchorMenuOpen(false);
+  };
+
+  const handleExcludeStratagem = (stratId: string) => {
+    if (!canExcludeMore) return;
+    setExcludedStratagemIds((prev) =>
+      prev.includes(stratId) ? prev : [...prev, stratId]
+    );
+    if (anchorStratagemId === stratId) {
+      setAnchorStratagemId(null);
+      setFreshSoftPenalizeIds([]);
+    }
+    setOverrides((prev) => {
+      const next = { ...prev };
+      for (const key of STRATAGEM_SLOTS) {
+        if (next[key] === stratId) delete next[key];
+      }
+      return next;
+    });
+  };
+
+  const handleRemoveExcluded = (stratId: string) => {
+    setExcludedStratagemIds((prev) => prev.filter((id) => id !== stratId));
+  };
 
   const setFaction = (nextFaction: FactionId) =>
     setLoadoutSelection({ ...loadoutSelection, faction: nextFaction });
@@ -595,6 +801,35 @@ export function LoadoutShell() {
             </p>
           </div>
 
+          {/* Planet Biome */}
+          <div className="space-y-1.5">
+            <div className="text-[12px] font-medium text-[#CBD5E1]">Биом планеты</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {BIOME_OPTIONS.map((b) => {
+                const active = biome === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setBiome(b.id)}
+                    className={`px-2 py-1.5 text-[11px] font-medium border hd2-transition ${
+                      active
+                        ? 'bg-[#FFE800] text-[#0B0E11] border-[#FFE800] font-bold'
+                        : 'bg-[#0B0E11] border-[#263140] text-[#CBD5E1] hover:border-[#475569]'
+                    }`}
+                  >
+                    {b.labelRu}
+                  </button>
+                );
+              })}
+            </div>
+            {biome !== 'standard' && (
+              <p className="text-[10px] text-[#94A3B8] leading-snug">
+                {BIOME_OPTIONS.find((b) => b.id === biome)?.hintRu}
+              </p>
+            )}
+          </div>
+
           {/* Playstyle */}
           <div className="space-y-2">
             <div className="text-[12px] font-medium text-[#CBD5E1]">Стиль игры</div>
@@ -726,6 +961,171 @@ export function LoadoutShell() {
               {copied ? 'Скопировано' : 'Скопировать билд (RU)'}
             </button>
           </div>
+
+          {/* Anchor & Off-Meta Variety Bar */}
+          <div className="flex flex-wrap items-center gap-2 bg-[#0B0E11] border border-[#263140] p-2">
+            <div ref={anchorMenuRef} className="relative flex-1 min-w-[220px]">
+              <button
+                type="button"
+                onClick={() => setAnchorMenuOpen((prev) => !prev)}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 border text-[12px] hd2-transition ${
+                  activeAnchorStrat
+                    ? 'bg-[#1B222C] border-[#FFE800] text-[#FFE800]'
+                    : 'bg-[#13181E] border-[#263140] text-[#CBD5E1] hover:border-[#475569]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                  <Anchor className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {activeAnchorStrat ? (
+                      <>
+                        <span className="text-[#94A3B8] font-normal">Якорь: </span>
+                        <strong className="font-semibold">
+                          {formatStratShort(activeAnchorStrat)}
+                        </strong>
+                      </>
+                    ) : (
+                      'Собрать вокруг: Авто (Мета)'
+                    )}
+                  </span>
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[#94A3B8]" />
+              </button>
+
+              {anchorMenuOpen && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-[#0B0E11] border border-[#374659] shadow-2xl">
+                  <div className="p-1.5 border-b border-[#263140] flex items-center gap-1.5">
+                    <Search className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+                    <input
+                      type="text"
+                      value={anchorSearch}
+                      onChange={(e) => setAnchorSearch(e.target.value)}
+                      placeholder="Поиск стратагемы..."
+                      autoFocus
+                      className="w-full bg-transparent text-[12px] text-[#E6EDF3] placeholder:text-[#64748B] focus:outline-none"
+                    />
+                    {anchorSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setAnchorSearch('')}
+                        className="text-[#64748B] hover:text-[#CBD5E1]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto p-1 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectAnchor(null)}
+                      className={`w-full text-left px-2 py-1.5 text-[12px] flex items-center justify-between hd2-transition ${
+                        !anchorStratagemId
+                          ? 'bg-[#FFE800]/15 text-[#FFE800] font-bold'
+                          : 'text-[#CBD5E1] hover:bg-[#1B222C]'
+                      }`}
+                    >
+                      <span>Авто (Мета)</span>
+                      {!anchorStratagemId && <Check className="w-3.5 h-3.5" />}
+                    </button>
+
+                    {groupedAnchorOptions.map((group) => (
+                      <div key={group.category} className="space-y-0.5 pt-1">
+                        <div className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
+                          {group.labelRu}
+                        </div>
+                        {group.items.map((strat) => {
+                          const selected = strat.id === anchorStratagemId;
+                          return (
+                            <button
+                              key={strat.id}
+                              type="button"
+                              onClick={() => handleSelectAnchor(strat.id)}
+                              className={`w-full text-left px-2 py-1 text-[11px] flex items-center gap-2 hd2-transition ${
+                                selected
+                                  ? 'bg-[#FFE800]/15 text-[#FFE800] font-bold'
+                                  : 'text-[#CBD5E1] hover:bg-[#1B222C]'
+                              }`}
+                            >
+                              <span
+                                className="w-1.5 h-1.5 shrink-0"
+                                style={{
+                                  backgroundColor:
+                                    CATEGORY_BORDER_COLOR[strat.category],
+                                }}
+                              />
+                              <span className="truncate flex-1">
+                                {formatStratName(strat)}
+                              </span>
+                              {selected && <Check className="w-3 h-3 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
+
+                    {groupedAnchorOptions.length === 0 && (
+                      <div className="px-2 py-3 text-center text-[11px] text-[#64748B]">
+                        Ничего не найдено
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleFreshLoadout}
+              title="Подобрать свежий играбельный офф-мета билд вокруг нового якоря"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#13181E] border border-[#38BDF8]/70 hover:bg-[#38BDF8]/15 text-[#7DD3FC] font-display font-bold text-[12px] tracking-wide hd2-transition"
+            >
+              <Dices className="w-3.5 h-3.5" />
+              Свежий билд
+            </button>
+
+            {(anchorStratagemId !== null || freshSoftPenalizeIds.length > 0) && (
+              <button
+                type="button"
+                onClick={() => handleSelectAnchor(null)}
+                title="Сбросить якорь и вернуться к Авто (Мета)"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#13181E] border border-[#374659] hover:border-[#FFE800] text-[11px] text-[#CBD5E1] hover:text-[#FFE800] hd2-transition"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Сбросить якорь
+              </button>
+            )}
+          </div>
+
+          {/* Excluded stratagems chip bar */}
+          {excludedStratagemIds.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#1A1013] border border-[#EF4444]/40 px-2.5 py-1.5 text-[11px]">
+              <span className="text-[#FCA5A5] font-medium mr-1">Исключены:</span>
+              {excludedStratagemIds.map((id) => {
+                const strat = STRATAGEM_BY_ID[id];
+                const label = strat ? formatStratShort(strat) : id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleRemoveExcluded(id)}
+                    title="Вернуть стратагему в пул"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0B0E11] border border-[#EF4444]/60 text-[#FCA5A5] hover:border-[#FFE800] hover:text-[#FFE800] hd2-transition"
+                  >
+                    <span>{label}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setExcludedStratagemIds([])}
+                className="ml-auto text-[11px] font-mono text-[#94A3B8] hover:text-[#FFE800] underline"
+              >
+                Сбросить
+              </button>
+            </div>
+          )}
 
           {/* 4-role coverage bars */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -898,7 +1298,9 @@ export function LoadoutShell() {
                   <div
                     key={key}
                     className={`bg-[#0B0E11] border p-3 flex flex-col gap-2.5 border-l-4 ${
-                      isOverridden ? 'border-[#FFE800]' : 'border-[#263140]'
+                      slot.isAnchor || isOverridden
+                        ? 'border-[#FFE800]'
+                        : 'border-[#263140]'
                     }`}
                     style={{ borderLeftColor: accent }}
                   >
@@ -915,12 +1317,36 @@ export function LoadoutShell() {
                       />
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-[10px] font-mono text-[#64748B]">
-                            СЛОТ {idx + 1}
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[#64748B]">
+                            <span>СЛОТ {idx + 1}</span>
+                            {slot.isAnchor && (
+                              <span className="px-1 py-0 bg-[#FFE800]/20 border border-[#FFE800]/80 text-[#FFE800] text-[9px] font-bold tracking-wider">
+                                ЯКОРЬ
+                              </span>
+                            )}
                           </span>
-                          <span className="text-[11px] font-mono font-bold text-[#FFE800] tabular-nums">
-                            {slot.score.toFixed(1)}
-                          </span>
+                          <div className="inline-flex items-center gap-1 shrink-0">
+                            <span className="text-[11px] font-mono font-bold text-[#FFE800] tabular-nums">
+                              {slot.score.toFixed(1)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!canExcludeMore}
+                              onClick={() => handleExcludeStratagem(strat.id)}
+                              title={
+                                canExcludeMore
+                                  ? 'Исключить на сессию'
+                                  : 'Нельзя исключить: должно остаться минимум 4 стратагемы'
+                              }
+                              className={`w-4 h-4 inline-flex items-center justify-center border hd2-transition ${
+                                canExcludeMore
+                                  ? 'border-[#263140] text-[#64748B] hover:border-[#EF4444] hover:text-[#FCA5A5] hover:bg-[#EF4444]/10'
+                                  : 'border-[#1E2733] text-[#374659] cursor-not-allowed'
+                              }`}
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          </div>
                         </div>
                         <BilingualLabel
                           nameEn={slot.name.nameEn}
@@ -947,7 +1373,11 @@ export function LoadoutShell() {
                       slot={slot}
                       isOverridden={isOverridden}
                       languageMode={languageMode}
-                      onPickAlternative={(id) => setSlotOverride(key, id)}
+                      onPickAlternative={(id) =>
+                        slot.isAnchor
+                          ? handleSelectAnchor(id)
+                          : setSlotOverride(key, id)
+                      }
                       onResetOverride={() => clearSlotOverride(key)}
                       onNavigateWarbond={(warbondId) =>
                         navigateToWarbond(warbondId, 'loadout')
