@@ -1309,10 +1309,40 @@ describe('loadoutSolver', () => {
       ...termReq,
       overrides: { armor: 'ex-03-prototype-3' },
     };
+    const fireDelta =
+      Math.round(
+        (scoreOf(fireArmorReq, 'flam-40-flamethrower') -
+          scoreOf(termReq, 'flam-40-flamethrower')) *
+          10
+      ) / 10;
     assert.ok(
-      scoreOf(fireArmorReq, 'flam-40-flamethrower') >
-        scoreOf(termReq, 'flam-40-flamethrower') + 1.5
+      fireDelta > 0.5 && fireDelta <= 0.9,
+      `Expected capped Inflammable bonus in (0.5, 0.9] on Terminids, got ${fireDelta}`
     );
+    // Double-Edge Sickle on non-Terminid faction must NOT grant Inflammable synergy bonus to fire stratagems
+    for (const nonTermFaction of ['illuminate', 'automatons'] as const) {
+      const baseNonTerm: LoadoutRequest = {
+        ...baseAuto,
+        faction: nonTermFaction,
+        overrides: {
+          primary: 'las-17-double-edge-sickle',
+          armor: 'cm-09-bonesnapper',
+        },
+      };
+      const inflamNonTerm: LoadoutRequest = {
+        ...baseAuto,
+        faction: nonTermFaction,
+        overrides: {
+          primary: 'las-17-double-edge-sickle',
+          armor: 'i-09-heatseeker',
+        },
+      };
+      assert.equal(
+        scoreOf(inflamNonTerm, 'flam-40-flamethrower'),
+        scoreOf(baseNonTerm, 'flam-40-flamethrower'),
+        `Expected no Inflammable fire bonus when chosen for Double-Edge Sickle on ${nonTermFaction}`
+      );
+    }
     assert.ok(
       scoreOf(gasArmorReq, 'tx-41-sterilizer') >
         scoreOf(termReq, 'tx-41-sterilizer') + 1.5
@@ -2307,7 +2337,7 @@ describe('loadoutSolver', () => {
       );
     }
 
-    // 2. Bridge T4 (Enhanced Combustion) boosts all fire stratagems by +1.7
+    // 2. Bridge T4 (Enhanced Combustion) capped at +1.0 (+0.7 for Flame Sentry)
     const bridgeT0 = withTiers({ bridge: 0 });
     const bridgeT4 = withTiers({ bridge: 4 });
     for (const fireId of [
@@ -2321,9 +2351,11 @@ describe('loadoutSolver', () => {
       const diff =
         Math.round((scoreWith(fireId, bridgeT4) - scoreWith(fireId, bridgeT0)) * 10) /
         10;
-      assert.ok(
-        diff >= 1.5 && diff <= 2.0,
-        `Expected Bridge T4 fire bonus in [1.5, 2.0] for ${fireId}, got ${diff}`
+      const expected = fireId === 'a-flam-40-flame-sentry' ? 0.7 : 1.0;
+      assert.equal(
+        diff,
+        expected,
+        `Expected Bridge T4 fire bonus of ${expected} for ${fireId}, got ${diff}`
       );
     }
 
@@ -2803,5 +2835,445 @@ describe('loadoutSolver', () => {
     assert.ok(score('eagle-gas-airstrike', 'terminids', 'standard') >= 11.0);
     assert.ok(score('orbital-gatling-barrage', 'illuminate', 'standard') >= 11.0);
     assert.ok(score('eagle-napalm-airstrike', 'terminids', 'standard') >= 12.0);
+  });
+
+  it('fixes the 5 matrix audit skews (fire stacking, Support identity, Tank+AT, Blitz Speedrun pack, Solo OMA diff)', () => {
+    const getWbItems = (wbId: string) =>
+      WARBOND_BY_ID[wbId].pages.flatMap((p) => p.items.map((i) => i.id));
+    const lvl25: UserProfile = {
+      ...createCleanProfile('LVL25'),
+      resources: {
+        level: 25,
+        requisition: 30000,
+        medals: 200,
+        superCredits: 500,
+        commonSamples: 150,
+        rareSamples: 80,
+        superSamples: 10,
+      },
+      ownedWarbonds: [
+        'helldivers-mobilize',
+        'democratic-detonation',
+        'cutting-edge',
+        'servants-of-freedom',
+      ],
+      unlockedWarbondItems: [
+        ...getWbItems('helldivers-mobilize'),
+        ...getWbItems('democratic-detonation'),
+        ...getWbItems('cutting-edge'),
+        ...getWbItems('servants-of-freedom'),
+      ],
+      unlockedStratagems: [
+        ...STRATAGEMS.filter((s) => !s.warbondId && s.levelRequired <= 25).map(
+          (s) => s.id
+        ),
+        'b-100-portable-hellbomb',
+      ],
+      shipModuleTiers: {
+        patriotic: 3,
+        orbital: 2,
+        hangar: 3,
+        bridge: 2,
+        engineering: 2,
+        robotics: 1,
+      },
+    };
+    const lvl50 = createSandboxPreset();
+
+    const scoreOf = (
+      profile: UserProfile,
+      req: Omit<LoadoutRequest, 'takenBoosters'>,
+      id: string
+    ) =>
+      solveLoadout(
+        { ...req, takenBoosters: [], overrides: { ...req.overrides, stratagem1: id } },
+        profile
+      ).slots.stratagem1?.score ?? 0;
+
+    // 1. Illuminate Standard 40m: no Flamethrower + Flame Sentry stack, no B-100 Portable Hellbomb
+    const illumStdReq: Omit<LoadoutRequest, 'takenBoosters'> = {
+      faction: 'illuminate',
+      missionType: 'standard',
+      difficulty: 'd8_d10',
+      playstyle: 'solo_carry',
+      partyGap: 'balanced',
+    };
+    const illumStdRes = solveLoadout({ ...illumStdReq, takenBoosters: [] }, lvl50);
+    const illumStdIds = getSelectedStratagems(illumStdRes).map((s) => s.id);
+    assert.ok(
+      !illumStdIds.includes('flam-40-flamethrower'),
+      `Did not expect FLAM-40 on LVL50 Illuminate Standard, got ${illumStdIds.join(', ')}`
+    );
+    assert.ok(
+      !illumStdIds.includes('a-flam-40-flame-sentry'),
+      `Did not expect Flame Sentry on LVL50 Illuminate Standard, got ${illumStdIds.join(', ')}`
+    );
+    assert.ok(
+      !illumStdIds.includes('b-100-portable-hellbomb'),
+      `Did not expect B-100 Portable Hellbomb on LVL50 Illuminate Standard, got ${illumStdIds.join(', ')}`
+    );
+
+    const flamSentryIllum = scoreOf(lvl50, illumStdReq, 'a-flam-40-flame-sentry');
+    const flamThrowerIllum = scoreOf(lvl50, illumStdReq, 'flam-40-flamethrower');
+    for (const betterId of [
+      'ac-8-autocannon',
+      'sta-x3-wasp-launcher',
+      'mg-43-machine-gun',
+      'm-105-stalwart',
+      'las-98-laser-cannon',
+      'a-g-16-gatling-sentry',
+      'a-mg-43-machine-gun-sentry',
+      'a-mls-4x-rocket-sentry',
+    ]) {
+      const betterScore = scoreOf(lvl50, illumStdReq, betterId);
+      assert.ok(
+        betterScore > flamSentryIllum && betterScore > flamThrowerIllum,
+        `Expected ${betterId} (${betterScore}) > Flame Sentry (${flamSentryIllum}) & Flamethrower (${flamThrowerIllum}) on Illuminate`
+      );
+    }
+
+    const hellbombIllum = scoreOf(lvl50, illumStdReq, 'b-100-portable-hellbomb');
+    for (const strikeId of [
+      'orbital-gas-strike',
+      'eagle-strafing-run',
+      'eagle-500kg-bomb',
+      'orbital-gatling-barrage',
+      'orbital-laser',
+    ]) {
+      const strikeScore = scoreOf(lvl50, illumStdReq, strikeId);
+      assert.ok(
+        strikeScore > hellbombIllum,
+        `Expected ${strikeId} (${strikeScore}) > B-100 (${hellbombIllum}) on Illuminate Standard`
+      );
+    }
+
+    // 1b. Terminids Eradicate 15m: Flame Sentry does not outscore Gatling/Rocket/AC sentries
+    const termEradSoloReq: Omit<LoadoutRequest, 'takenBoosters'> = {
+      faction: 'terminids',
+      missionType: 'eradicate',
+      difficulty: 'd8_d10',
+      playstyle: 'solo_carry',
+      partyGap: 'balanced',
+    };
+    const flameEradSolo = scoreOf(lvl50, termEradSoloReq, 'a-flam-40-flame-sentry');
+    for (const sentryId of [
+      'a-g-16-gatling-sentry',
+      'a-mls-4x-rocket-sentry',
+      'a-ac-8-autocannon-sentry',
+    ]) {
+      assert.ok(
+        scoreOf(lvl50, termEradSoloReq, sentryId) > flameEradSolo,
+        `Expected ${sentryId} > Flame Sentry on Terminids Eradicate Solo Carry`
+      );
+    }
+    const termEradHordeReq: Omit<LoadoutRequest, 'takenBoosters'> = {
+      faction: 'terminids',
+      missionType: 'eradicate',
+      difficulty: 'd8_d10',
+      playstyle: 'max_dps',
+      partyGap: 'horde_clear',
+    };
+    assert.ok(
+      scoreOf(lvl50, termEradHordeReq, 'a-g-16-gatling-sentry') >
+        scoreOf(lvl50, termEradHordeReq, 'a-flam-40-flame-sentry')
+    );
+
+    // 2. Support playstyle: no teamkill barrages, >= 1 team utility stratagem, no double gas
+    const teamkillIds = [
+      'orbital-napalm-barrage',
+      'orbital-380mm-he-barrage',
+      'eagle-cluster-bomb',
+      'rl-77-airburst-rocket-launcher',
+    ];
+    for (const [profileName, profile] of [
+      ['LVL25', lvl25],
+      ['LVL50', lvl50],
+    ] as const) {
+      for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+        for (const missionType of ['standard', 'defense'] as const) {
+          const res = solveLoadout(
+            {
+              faction,
+              missionType,
+              difficulty: 'd8_d10',
+              playstyle: 'support',
+              partyGap: 'balanced',
+              takenBoosters: [],
+            },
+            profile
+          );
+          const ids = getSelectedStratagems(res).map((s) => s.id);
+          for (const tk of teamkillIds) {
+            assert.ok(
+              !ids.includes(tk),
+              `Did not expect teamkill stratagem ${tk} in Support (${profileName}/${faction}/${missionType}): ${ids.join(', ')}`
+            );
+          }
+          const allowedUtility = [
+            'b-1-supply-pack',
+            'fx-12-shield-generator-relay',
+            'a-m-23-ems-mortar-sentry',
+            ...(missionType === 'standard' ? ['m-103-supply-frv'] : []),
+          ];
+          assert.ok(
+            ids.some((id) => allowedUtility.includes(id)),
+            `Expected >= 1 team utility stratagem in Support (${profileName}/${faction}/${missionType}), got ${ids.join(', ')}`
+          );
+          assert.ok(
+            !(
+              ids.includes('orbital-gas-strike') &&
+              ids.includes('eagle-gas-airstrike')
+            ),
+            `Did not expect double gas cloud in Support (${profileName}/${faction}/${missionType}): ${ids.join(', ')}`
+          );
+        }
+      }
+    }
+
+    // Verify double-gas penalty (-2.0) when forced together
+    const doubleGasRes = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'support',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: {
+          stratagem1: 'orbital-gas-strike',
+          stratagem2: 'eagle-gas-airstrike',
+          stratagem3: 'b-1-supply-pack',
+          stratagem4: 'eat-17-expendable-anti-tank',
+        },
+      },
+      lvl50
+    );
+    const singleGasRes = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'support',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: {
+          stratagem1: 'orbital-gas-strike',
+          stratagem2: 'eagle-strafing-run',
+          stratagem3: 'b-1-supply-pack',
+          stratagem4: 'eat-17-expendable-anti-tank',
+        },
+      },
+      lvl50
+    );
+    assert.equal(
+      Math.round(
+        ((singleGasRes.slots.stratagem1?.score ?? 0) -
+          (doubleGasRes.slots.stratagem1?.score ?? 0)) *
+          10
+      ) / 10,
+      2.0
+    );
+
+    // 3. Tank + Anti-Tank on Automatons Standard 40m: defensive tool + pure heavy AT outscoring AMR/AC-8
+    const tankDefTools = [
+      'sh-32-shield-generator-pack',
+      'fx-12-shield-generator-relay',
+      'exo-49-emancipator-exosuit',
+      'td-220-bastion-mk-xvi',
+    ];
+    const pureHeavyAt = [
+      'gr-8-recoilless-rifle',
+      'las-99-quasar-cannon',
+      'faf-14-spear',
+      'eat-17-expendable-anti-tank',
+      'mls-4x-commando',
+    ];
+    for (const [profileName, profile] of [
+      ['LVL25', lvl25],
+      ['LVL50', lvl50],
+    ] as const) {
+      const req: Omit<LoadoutRequest, 'takenBoosters'> = {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'tank_survival',
+        partyGap: 'anti_tank',
+      };
+      const res = solveLoadout({ ...req, takenBoosters: [] }, profile);
+      const ids = getSelectedStratagems(res).map((s) => s.id);
+      assert.ok(
+        ids.some((id) => tankDefTools.includes(id)),
+        `Expected defensive/tank tool on ${profileName} Auto Tank+AT, got ${ids.join(', ')}`
+      );
+      assert.ok(
+        ids.some((id) => pureHeavyAt.includes(id)),
+        `Expected pure heavy AT on ${profileName} Auto Tank+AT, got ${ids.join(', ')}`
+      );
+      if (profileName === 'LVL50') {
+        const gr8 = scoreOf(profile, req, 'gr-8-recoilless-rifle');
+        const quasar = scoreOf(profile, req, 'las-99-quasar-cannon');
+        const amr = scoreOf(profile, req, 'apw-1-anti-materiel-rifle');
+        const ac8 = scoreOf(profile, req, 'ac-8-autocannon');
+        assert.ok(
+          gr8 > ac8 && gr8 > amr && quasar > ac8 && quasar > amr,
+          `Expected GR-8 (${gr8}) & Quasar (${quasar}) > AC-8 (${ac8}) & AMR (${amr}) in Auto Tank+AT`
+        );
+      }
+    }
+
+    // 4. Blitz 12m + Speedrun includes mobility backpack across all factions (LVL25 & LVL50)
+    for (const [profileName, profile] of [
+      ['LVL25', lvl25],
+      ['LVL50', lvl50],
+    ] as const) {
+      for (const faction of ['automatons', 'terminids', 'illuminate'] as const) {
+        const res = solveLoadout(
+          {
+            faction,
+            missionType: 'blitz',
+            difficulty: 'd8_d10',
+            playstyle: 'speedrun_stealth',
+            partyGap: 'balanced',
+            takenBoosters: [],
+          },
+          profile
+        );
+        const ids = getSelectedStratagems(res).map((s) => s.id);
+        assert.ok(
+          ids.includes('lift-182-warp-pack') || ids.includes('lift-850-jump-pack'),
+          `Expected Jump/Warp Pack on ${profileName} ${faction} Blitz Speedrun, got ${ids.join(', ')}`
+        );
+      }
+    }
+
+    // Jump Pack is picked over AC-8 Autocannon on Automatons Blitz Speedrun when Warp Pack is locked
+    const noWarpProfile: UserProfile = {
+      ...lvl50,
+      unlockAll: false,
+      unlockedWarbondItems: lvl50.unlockedWarbondItems.filter(
+        (id) => id !== 'wb-cg-warp-pack'
+      ),
+      unlockedStratagems: STRATAGEMS.filter(
+        (s) => s.id !== 'lift-182-warp-pack'
+      ).map((s) => s.id),
+    };
+    const autoNoWarpRes = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'blitz',
+        difficulty: 'd8_d10',
+        playstyle: 'speedrun_stealth',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      noWarpProfile
+    );
+    const autoNoWarpIds = getSelectedStratagems(autoNoWarpRes).map((s) => s.id);
+    assert.ok(
+      autoNoWarpIds.includes('lift-850-jump-pack') &&
+        !autoNoWarpIds.includes('ac-8-autocannon'),
+      `Expected Jump Pack instead of AC-8 on Automatons Blitz Speedrun (no Warp Pack), got ${autoNoWarpIds.join(', ')}`
+    );
+
+    // Hover Pack fallback when Jump/Warp Pack are locked (Terminids Blitz Speedrun)
+    const hoverOnlyProfile: UserProfile = {
+      ...lvl50,
+      unlockAll: false,
+      unlockedWarbondItems: lvl50.unlockedWarbondItems.filter(
+        (id) => id !== 'wb-cg-warp-pack'
+      ),
+      unlockedStratagems: STRATAGEMS.filter(
+        (s) => s.id !== 'lift-850-jump-pack' && s.id !== 'lift-182-warp-pack'
+      ).map((s) => s.id),
+    };
+    const hoverRes = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'blitz',
+        difficulty: 'd8_d10',
+        playstyle: 'speedrun_stealth',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      hoverOnlyProfile
+    );
+    assert.ok(
+      getSelectedStratagems(hoverRes).some((s) => s.id === 'lift-860-hover-pack'),
+      'Expected Hover Pack on Terminids Blitz Speedrun when Jump/Warp Pack are locked'
+    );
+
+    // 5. Balanced vs Solo / One Man Army produce distinct stratagem loadouts on LVL25 & LVL50
+    for (const [profileName, profile] of [
+      ['LVL25', lvl25],
+      ['LVL50', lvl50],
+    ] as const) {
+      for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
+        const balIds = getSelectedStratagems(
+          solveLoadout(
+            {
+              faction,
+              missionType: 'standard',
+              difficulty: 'd8_d10',
+              playstyle: 'solo_carry',
+              partyGap: 'balanced',
+              takenBoosters: [],
+            },
+            profile
+          )
+        )
+          .map((s) => s.id)
+          .sort();
+        const omaIds = getSelectedStratagems(
+          solveLoadout(
+            {
+              faction,
+              missionType: 'standard',
+              difficulty: 'd8_d10',
+              playstyle: 'solo_carry',
+              partyGap: 'solo_oma',
+              takenBoosters: [],
+            },
+            profile
+          )
+        )
+          .map((s) => s.id)
+          .sort();
+        assert.notDeepEqual(
+          omaIds,
+          balIds,
+          `Expected Solo OMA to differ from Balanced on ${profileName}/${faction}: ${balIds.join(', ')}`
+        );
+      }
+    }
+
+    // Verify FLAM-40 Flamethrower penalty on Solo/OMA D8-D10
+    const flamBal = scoreOf(
+      lvl50,
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        overrides: { primary: 'ar-23-liberator', armor: 'b-01-tactical' },
+      },
+      'flam-40-flamethrower'
+    );
+    const flamOma = scoreOf(
+      lvl50,
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'solo_oma',
+        overrides: { primary: 'ar-23-liberator', armor: 'b-01-tactical' },
+      },
+      'flam-40-flamethrower'
+    );
+    assert.ok(
+      flamOma < flamBal - 1.5,
+      `Expected FLAM-40 penalized on Solo/OMA D8-D10 (${flamBal} -> ${flamOma})`
+    );
   });
 });
