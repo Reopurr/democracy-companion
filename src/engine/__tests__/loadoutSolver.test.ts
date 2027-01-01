@@ -9,6 +9,7 @@ import {
   isExpendableAtStratagem,
   isPrimarySupportWeapon,
   isPureAtPrimarySupport,
+  isSupportWeaponStratagem,
   pickOffMetaAnchor,
   solveFreshLoadout,
   solveLoadout,
@@ -812,6 +813,8 @@ describe('loadoutSolver', () => {
       'exo-45-patriot-exosuit',
       'exo-49-emancipator-exosuit',
       'exo-51-lumberer',
+      'exo-55-breakthrough',
+      'las-44-nova',
       'bom-30-stone-burner',
     ]);
     for (const faction of ['terminids', 'automatons', 'illuminate'] as const) {
@@ -3103,6 +3106,8 @@ describe('loadoutSolver', () => {
       'faf-14-spear',
       'eat-17-expendable-anti-tank',
       'mls-4x-commando',
+      'eat-411-leveller',
+      'ms-11-solo-silo',
     ];
     for (const [profileName, profile] of [
       ['LVL25', lvl25],
@@ -4260,5 +4265,548 @@ describe('loadoutSolver', () => {
       staminaScore('fs-23-battle-master', 'defense'),
       staminaScore('b-01-tactical', 'defense')
     );
+  });
+
+  it('fixes post-75-build audit backpack tags, EMS penalties, Defense Support Med coverage, SH-32, LAS-44 Nova, Solo Silo, monopolies, and fresh Robotics<T2', () => {
+    const sandbox = createSandboxPreset();
+
+    // 1. Backpack tag fix: gl-28-belt-fed-launcher, m-1000-maxigun, and amw-20-apex carry backpack tag
+    for (const id of [
+      'gl-28-belt-fed-launcher',
+      'm-1000-maxigun',
+      'amw-20-apex',
+    ]) {
+      assert.ok(
+        STRATAGEM_BY_ID[id].tags.includes('backpack'),
+        `Expected ${id} to have backpack tag`
+      );
+    }
+
+    // Never pairs gl-28-belt-fed-launcher or m-1000-maxigun with b-1-supply-pack
+    const termStd = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    const termStdIds = getSelectedStratagems(termStd).map((s) => s.id);
+    assert.ok(
+      !(
+        termStdIds.includes('gl-28-belt-fed-launcher') &&
+        termStdIds.includes('b-1-supply-pack')
+      ),
+      `Did not expect GL-28 + B-1 Supply Pack together on Terminids Standard: ${termStdIds.join(', ')}`
+    );
+    assert.ok(
+      !(
+        termStdIds.includes('m-1000-maxigun') &&
+        termStdIds.includes('b-1-supply-pack')
+      ),
+      `Did not expect M-1000 Maxigun + B-1 Supply Pack together on Terminids Standard: ${termStdIds.join(', ')}`
+    );
+    for (const anchorId of ['gl-28-belt-fed-launcher', 'm-1000-maxigun'] as const) {
+      const anchored = solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          anchorStratagemId: anchorId,
+        },
+        sandbox
+      );
+      const anchoredIds = getSelectedStratagems(anchored).map((s) => s.id);
+      assert.ok(
+        !anchoredIds.includes('b-1-supply-pack'),
+        `Did not expect B-1 Supply Pack with anchored ${anchorId}: ${anchoredIds.join(', ')}`
+      );
+      const forcedConflict = solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            stratagem1: anchorId,
+            stratagem2: 'b-1-supply-pack',
+          },
+        },
+        sandbox
+      );
+      assert.ok(
+        forcedConflict.warningsRu.some((w) => w.includes('жёстких ограничений')),
+        `Expected hard constraint warning when forcing ${anchorId} + b-1-supply-pack`
+      );
+    }
+
+    // Clean Illuminate fire base ratings (no hardcoded crutch needed)
+    assert.equal(STRATAGEM_BY_ID['a-flam-40-flame-sentry'].factionRatings.illuminate, 5);
+    assert.equal(STRATAGEM_BY_ID['flam-40-flamethrower'].factionRatings.illuminate, 5);
+    assert.equal(STRATAGEM_BY_ID['b-flam-80-cremator'].factionRatings.illuminate, 6);
+
+    // 2. EMS Mortar & Orbital EMS excluded in Automatons Standard 40m D1-D4 Max DPS
+    const roboticsT1Sandbox: UserProfile = {
+      ...sandbox,
+      unlockAll: false,
+      unlockedStratagems: STRATAGEMS.map((s) => s.id),
+      shipModuleTiers: {
+        ...sandbox.shipModuleTiers,
+        robotics: 1,
+      },
+    };
+    for (const [label, prof] of [
+      ['LVL50', sandbox],
+      ['RoboticsT1', roboticsT1Sandbox],
+    ] as const) {
+      const emsCheck = solveLoadout(
+        {
+          faction: 'automatons',
+          missionType: 'standard',
+          difficulty: 'd1_d4',
+          playstyle: 'max_dps',
+          partyGap: 'balanced',
+          takenBoosters: [],
+        },
+        prof
+      );
+      const ids = getSelectedStratagems(emsCheck).map((s) => s.id);
+      assert.ok(
+        !ids.includes('a-m-23-ems-mortar-sentry') &&
+          !ids.includes('orbital-ems-strike'),
+        `Did not expect zero-damage EMS in ${label} Automatons Standard D1-D4 Max DPS: ${ids.join(', ')}`
+      );
+    }
+
+    // 3. Terminids Defense 20m D8-D10 Support achieves Med >= 70% (LVL32_MID & LVL50)
+    const getWbItems = (wbId: string) =>
+      WARBOND_BY_ID[wbId].pages.flatMap((p) => p.items.map((i) => i.id));
+    const makeLvl32 = (robotics: number): UserProfile => ({
+      ...createCleanProfile('LVL32_MID'),
+      resources: {
+        level: 32,
+        requisition: 40000,
+        medals: 300,
+        superCredits: 600,
+        commonSamples: 200,
+        rareSamples: 120,
+        superSamples: 15,
+      },
+      ownedWarbonds: [
+        'helldivers-mobilize',
+        'democratic-detonation',
+        'chemical-agents',
+        'cutting-edge',
+      ],
+      unlockedWarbondItems: [
+        ...getWbItems('helldivers-mobilize'),
+        ...getWbItems('democratic-detonation'),
+        ...getWbItems('chemical-agents'),
+        ...getWbItems('cutting-edge'),
+      ],
+      unlockedStratagems: STRATAGEMS.filter(
+        (s) => !s.warbondId && s.levelRequired <= 32
+      ).map((s) => s.id),
+      shipModuleTiers: {
+        patriotic: 3,
+        orbital: 3,
+        hangar: 3,
+        bridge: 2,
+        engineering: 2,
+        robotics,
+      },
+    });
+    for (const [label, prof] of [
+      ['LVL32_R1', makeLvl32(1)],
+      ['LVL32_R3', makeLvl32(3)],
+      ['LVL50', sandbox],
+    ] as const) {
+      const defSup = solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'defense',
+          difficulty: 'd8_d10',
+          playstyle: 'support',
+          partyGap: 'balanced',
+          takenBoosters: [],
+        },
+        prof
+      );
+      assert.ok(
+        defSup.coverage.medPen >= 70,
+        `Expected Med coverage >= 70% on ${label} Terminids Defense D8-D10 Support, got ${defSup.coverage.medPen}% (${getSelectedStratagems(defSup).map((s) => s.id).join(', ')})`
+      );
+    }
+
+    // 4. SH-32 Shield Generator Pack rescued on Automatons Tank, Solo/OMA, Standard 40m, and Acid Storms
+    const stratKeys: LoadoutSlotKey[] = [
+      'stratagem1',
+      'stratagem2',
+      'stratagem3',
+      'stratagem4',
+    ];
+    const sh32AutoTank = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'tank_survival',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    const sh32AutoTankIds = getSelectedStratagems(sh32AutoTank).map((s) => s.id);
+    assert.ok(
+      sh32AutoTankIds.includes('sh-32-shield-generator-pack') ||
+        stratKeys.some((k) =>
+          sh32AutoTank.slots[k]?.alternatives.some(
+            (a) => a.id === 'sh-32-shield-generator-pack'
+          )
+        ),
+      `Expected SH-32 Shield Generator Pack in Automatons Tank build or top alternatives, got ${sh32AutoTankIds.join(', ')}`
+    );
+    const sh32AutoOma = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'solo_oma',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    const sh32AutoOmaIds = getSelectedStratagems(sh32AutoOma).map((s) => s.id);
+    assert.ok(
+      sh32AutoOmaIds.includes('sh-32-shield-generator-pack') ||
+        stratKeys.some((k) =>
+          sh32AutoOma.slots[k]?.alternatives.some(
+            (a) => a.id === 'sh-32-shield-generator-pack'
+          )
+        ),
+      `Expected SH-32 Shield Generator Pack in Automatons Solo/OMA build or top alternatives, got ${sh32AutoOmaIds.join(', ')}`
+    );
+    const sh32AcidDelta =
+      (solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          modifiers: ['acid_storms'],
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            armor: 'b-01-tactical',
+            stratagem1: 'sh-32-shield-generator-pack',
+          },
+        },
+        sandbox
+      ).slots.stratagem1?.score ?? 0) -
+      (solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          modifiers: [],
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            armor: 'b-01-tactical',
+            stratagem1: 'sh-32-shield-generator-pack',
+          },
+        },
+        sandbox
+      ).slots.stratagem1?.score ?? 0);
+    assert.ok(
+      Math.abs(sh32AcidDelta - 1.5) < 0.05,
+      `Expected +1.5 acid_storms bonus on SH-32, got ${sh32AcidDelta}`
+    );
+
+    // 5. LAS-44 Nova S-tier, 9/10/9, spawner, heat/cold reactive, competitive in endgame
+    const nova = STRATAGEM_BY_ID['las-44-nova'];
+    assert.equal(nova.priorityTier, 'S');
+    assert.deepEqual(nova.factionRatings, {
+      terminids: 9,
+      automatons: 10,
+      illuminate: 9,
+    });
+    assert.ok(nova.tags.includes('spawner'));
+    const novaScore = (modifiers: MissionModifier[]) =>
+      solveLoadout(
+        {
+          faction: 'automatons',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          modifiers,
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: { stratagem1: 'las-44-nova' },
+        },
+        sandbox
+      ).slots.stratagem1?.score ?? 0;
+    const novaStd = novaScore([]);
+    const novaCold = novaScore(['extreme_cold']);
+    const novaHeat = novaScore(['extreme_heat']);
+    assert.ok(
+      novaCold - novaStd >= 1.5,
+      `Expected extreme_cold boost on LAS-44 Nova (${novaStd} -> ${novaCold})`
+    );
+    assert.ok(
+      novaStd - novaHeat >= 1.7,
+      `Expected extreme_heat penalty on LAS-44 Nova (${novaStd} -> ${novaHeat})`
+    );
+    const autoCold = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        modifiers: ['extreme_cold'],
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    assert.ok(
+      getSelectedStratagems(autoCold).some((s) => s.id === 'las-44-nova') ||
+        stratKeys.some((k) =>
+          autoCold.slots[k]?.alternatives.some((a) => a.id === 'las-44-nova')
+        ),
+      'Expected LAS-44 Nova in Automatons extreme_cold build or top alternatives'
+    );
+
+    // 6. MS-11 Solo Silo treated as expendable AT with no self-penalty standalone
+    const soloSilo = STRATAGEM_BY_ID['ms-11-solo-silo'];
+    assert.equal(isSupportWeaponStratagem(soloSilo), true);
+    assert.equal(isExpendableAtStratagem(soloSilo), true);
+    assert.equal(isPrimarySupportWeapon(soloSilo), false);
+    const siloStandalone = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'anti_tank',
+        takenBoosters: [],
+        overrides: {
+          stratagem1: 'ms-11-solo-silo',
+          stratagem2: 'eagle-airstrike',
+          stratagem3: 'orbital-laser',
+          stratagem4: 'a-mls-4x-rocket-sentry',
+        },
+      },
+      sandbox
+    );
+    assert.ok(
+      !siloStandalone.warningsRu.some((w) => w.includes('MS-11 Solo Silo')),
+      'Did not expect Solo Silo warning without permanent support weapon'
+    );
+    const siloPaired = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'anti_tank',
+        takenBoosters: [],
+        overrides: {
+          stratagem1: 'ms-11-solo-silo',
+          stratagem2: 'eagle-airstrike',
+          stratagem3: 'ac-8-autocannon',
+          stratagem4: 'a-mls-4x-rocket-sentry',
+        },
+      },
+      sandbox
+    );
+    assert.ok(
+      (siloStandalone.slots.stratagem1?.score ?? 0) -
+        (siloPaired.slots.stratagem1?.score ?? 0) >=
+        3.0,
+      'Expected Solo Silo to take no self-penalty standalone vs +3.5 penalty with permanent support'
+    );
+
+    // 7. W.A.S.P. S-tier & competitive vs AC-8 on Illuminate; 2026 buff ratings verified
+    assert.equal(STRATAGEM_BY_ID['sta-x3-wasp-launcher'].priorityTier, 'S');
+    assert.ok(STRATAGEM_BY_ID['sta-x3-wasp-launcher'].tags.includes('chaff'));
+    assert.deepEqual(STRATAGEM_BY_ID['eat-411-leveller'].factionRatings, {
+      terminids: 9,
+      automatons: 10,
+      illuminate: 7,
+    });
+    assert.ok(STRATAGEM_BY_ID['exo-55-breakthrough'].tags.includes('anti_tank'));
+    assert.deepEqual(STRATAGEM_BY_ID['exo-55-breakthrough'].factionRatings, {
+      terminids: 9,
+      automatons: 10,
+      illuminate: 9,
+    });
+    assert.deepEqual(STRATAGEM_BY_ID['exo-51-lumberer'].factionRatings, {
+      terminids: 10,
+      automatons: 8,
+      illuminate: 8,
+    });
+    assert.equal(
+      STRATAGEM_BY_ID['ax-flam-75-guard-dog-hot-dog'].factionRatings.terminids,
+      10
+    );
+    assert.equal(
+      STRATAGEM_BY_ID['ax-tx-13-guard-dog-dog-breath'].factionRatings.terminids,
+      10
+    );
+    const illumWasp = solveLoadout(
+      {
+        faction: 'illuminate',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { stratagem1: 'sta-x3-wasp-launcher' },
+      },
+      sandbox
+    ).slots.stratagem1?.score ?? 0;
+    const illumAc8 = solveLoadout(
+      {
+        faction: 'illuminate',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { stratagem1: 'ac-8-autocannon' },
+      },
+      sandbox
+    ).slots.stratagem1?.score ?? 0;
+    assert.ok(
+      illumWasp >= illumAc8 - 0.5,
+      `Expected W.A.S.P. (${illumWasp}) competitive with AC-8 (${illumAc8}) on Illuminate`
+    );
+
+    // 8. Orbital Railcannon reduced on Automatons Standard 40m without complex_plotting
+    const railStd = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        modifiers: [],
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { stratagem1: 'orbital-railcannon-strike' },
+      },
+      sandbox
+    ).slots.stratagem1?.score ?? 0;
+    const railCp = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        modifiers: ['complex_plotting'],
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { stratagem1: 'orbital-railcannon-strike' },
+      },
+      sandbox
+    ).slots.stratagem1?.score ?? 0;
+    assert.ok(
+      railCp - railStd >= 2.4,
+      `Expected Railcannon lower on Auto Std without complex_plotting (${railStd} vs ${railCp})`
+    );
+
+    // 9. Monopolies broken: CE-96 Lasgun on Automatons & Double-Edge Sickle on Illuminate
+    const autoStdPrim = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    assert.notEqual(
+      autoStdPrim.slots.primary?.id,
+      'ce-96-lasgun',
+      'Expected CE-96 Lasgun to no longer monopolize Automatons Standard LVL50'
+    );
+    const illumStdPrim = solveLoadout(
+      {
+        faction: 'illuminate',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    assert.notEqual(
+      illumStdPrim.slots.primary?.id,
+      'las-17-double-edge-sickle',
+      'Expected Double-Edge Sickle to no longer monopolize Illuminate Standard LVL50'
+    );
+
+    // 10. RL-77 Airburst anchor prefers ranged grenades (Gas/Impact/Dynamite/Seeker) over Thermite
+    const airburstRes = solveLoadout(
+      {
+        faction: 'terminids',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        anchorStratagemId: 'rl-77-airburst-rocket-launcher',
+      },
+      sandbox
+    );
+    assert.notEqual(
+      airburstRes.slots.grenade?.id,
+      'g-123-thermite',
+      'Expected ranged grenade instead of G-123 Thermite with RL-77 Airburst anchor'
+    );
+
+    // 11. pickOffMetaAnchor with Robotics < T2 skips regular combat sentries
+    const lowRobReq: LoadoutRequest = {
+      faction: 'terminids',
+      missionType: 'defense',
+      difficulty: 'd8_d10',
+      playstyle: 'solo_carry',
+      partyGap: 'balanced',
+      takenBoosters: [],
+    };
+    const regularCombatSentries = new Set([
+      'a-mls-4x-rocket-sentry',
+      'a-ac-8-autocannon-sentry',
+      'a-g-16-gatling-sentry',
+      'a-mg-43-machine-gun-sentry',
+      'a-flam-40-flame-sentry',
+      'a-las-98-laser-sentry',
+    ]);
+    let seed = 0.42;
+    const rng = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return seed / 233280;
+    };
+    for (let i = 0; i < 20; i += 1) {
+      const picked = pickOffMetaAnchor(lowRobReq, roboticsT1Sandbox, { rng });
+      assert.ok(picked);
+      assert.ok(
+        !regularCombatSentries.has(picked),
+        `Did not expect regular combat sentry ${picked} as fresh anchor with Robotics < T2`
+      );
+    }
   });
 });

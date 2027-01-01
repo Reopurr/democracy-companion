@@ -189,6 +189,7 @@ const AUTONOMOUS_SUPPORT_WEAPONS = new Set([
   'las-44-nova',
   'eat-411-leveller',
   'eat-700-expendable-napalm',
+  'ms-11-solo-silo',
 ]);
 
 const EXPENDABLE_AT_STRATS = new Set([
@@ -196,6 +197,31 @@ const EXPENDABLE_AT_STRATS = new Set([
   'mls-4x-commando',
   'eat-411-leveller',
   'ms-11-solo-silo',
+]);
+
+const EMS_ZERO_DAMAGE_STRATS = new Set([
+  'a-m-23-ems-mortar-sentry',
+  'orbital-ems-strike',
+]);
+
+const AIRBURST_CLOSE_RANGE_GRENADES = new Set([
+  'g-123-thermite',
+  'g-17-giga-grenade',
+  'g-40k-meltamine',
+  'k-2-throwing-knife',
+  'g-23-stun',
+  'g-109-urchin',
+  'g-11-caltrops',
+  'g-142-pyrotech',
+]);
+
+const AIRBURST_RANGED_GRENADES = new Set([
+  'g-60-anti-tank-seeker',
+  'g-50-seeker',
+  'g-4-gas',
+  'g-16-impact',
+  'g-13-incendiary-impact',
+  'ted-63-dynamite',
 ]);
 
 const PURE_AT_PRIMARY_SUPPORTS = new Set([
@@ -214,7 +240,6 @@ const NON_AT_EXPENDABLES = new Set([
 const SUPPLY_PACK_SYNERGY_SUPPORTS = new Set([
   'mg-206-heavy-machine-gun',
   'gl-21-grenade-launcher',
-  'gl-28-belt-fed-launcher',
   'rs-422-railgun',
   'mg-43-machine-gun',
   'm-105-stalwart',
@@ -584,6 +609,8 @@ const HEAVY_AT_STRATS = new Set([
   'exo-45-patriot-exosuit',
   'exo-49-emancipator-exosuit',
   'exo-51-lumberer',
+  'exo-55-breakthrough',
+  'las-44-nova',
   'bom-30-stone-burner',
 ]);
 
@@ -1234,8 +1261,9 @@ function scoreItemBase(
       }
     } else if (anchorId === ANCHOR_AIRBURST_ID) {
       if (item.type === 'grenade') {
-        if (AT_POCKET_GRENADES.has(item.id)) score += 2.5;
-        if (hasTag(item.tags, 'close_range_safe')) score -= 2.0;
+        if (item.id === 'g-60-anti-tank-seeker') score += 2.0;
+        else if (AIRBURST_RANGED_GRENADES.has(item.id)) score += 1.5;
+        if (AIRBURST_CLOSE_RANGE_GRENADES.has(item.id)) score -= 1.5;
       } else if (item.type === 'secondary' && AT_POCKET_SECONDARIES.has(item.id)) {
         score += 2.0;
       } else if (item.type === 'armor' && BLAST_RESIST_PASSIVES.has(passiveId)) {
@@ -1245,8 +1273,12 @@ function scoreItemBase(
   }
 
   if (item.type === 'primary') {
-    if (item.id === 'las-17-double-edge-sickle' && !extra?.hasInflammableArmor) {
-      score -= 6.0;
+    if (item.id === 'las-17-double-edge-sickle') {
+      if (!extra?.hasInflammableArmor) {
+        score -= 6.0;
+      } else if (request.faction === 'illuminate') {
+        score -= 1.2;
+      }
     }
     if (request.playstyle === 'support' && SUPPORT_ECONOMICAL_PRIMARIES.has(item.id)) {
       score += 2.2;
@@ -1337,7 +1369,7 @@ function scoreItemBase(
     }
 
     if (extra?.isDoubleEdgeSickle && passiveId === 'inflammable') {
-      score += 9.0;
+      score += request.faction === 'illuminate' ? 7.5 : 9.0;
     }
   }
 
@@ -1597,6 +1629,9 @@ function scoreStratagem(
     if (HEAVY_AT_STRATS.has(strat.id) && !hasTag(effectiveTags, 'chaff')) {
       score -= 0.6;
     }
+    if (EMS_ZERO_DAMAGE_STRATS.has(strat.id)) {
+      score -= 2.0;
+    }
   } else if (difficulty === 'd5_d7') {
     if (MOBILE_AT_AA_STRATS.has(strat.id)) {
       score += 1.2;
@@ -1623,18 +1658,24 @@ function scoreStratagem(
     }
   }
 
-  // Illuminate faction correction: flame weapons struggle against flying Overseers/Stingrays and ranged Harvesters
-  if (request.faction === 'illuminate') {
-    if (
-      strat.id === 'a-flam-40-flame-sentry' ||
-      strat.id === 'flam-40-flamethrower'
-    ) {
-      score -= 2.5;
-    } else if (strat.id === 'b-flam-80-cremator') {
-      score -= 1.8;
-    } else if (strat.id === 'ax-flam-75-guard-dog-hot-dog') {
-      score -= 1.5;
-    }
+  // Illuminate boost for W.A.S.P. Launcher so it competes directly with AC-8 Autocannon
+  if (request.faction === 'illuminate' && strat.id === 'sta-x3-wasp-launcher') {
+    score += 1.0;
+  }
+
+  // SH-32 Shield Generator Pack bonus on Automatons (Tank, Solo/OMA, Standard 40m)
+  if (
+    strat.id === 'sh-32-shield-generator-pack' &&
+    request.faction === 'automatons'
+  ) {
+    if (request.playstyle === 'tank_survival') score += 2.8;
+    if (request.partyGap === 'solo_oma') score += 2.0;
+    if (request.missionType === 'standard') score += 1.2;
+  }
+
+  // EMS zero-damage penalty in Max DPS playstyle
+  if (request.playstyle === 'max_dps' && EMS_ZERO_DAMAGE_STRATS.has(strat.id)) {
+    score -= 2.8;
   }
 
   // Eradicate (15m): keep Flame Sentry from consistently beating Gatling/Rocket/AC sentries
@@ -1685,8 +1726,15 @@ function scoreStratagem(
   if (strat.id === 'eagle-110mm-rocket-pods' && difficulty === 'd8_d10') {
     score += 0.8;
   }
-  if (strat.id === 'orbital-railcannon-strike' && difficulty === 'd8_d10') {
-    score += 0.4;
+  if (strat.id === 'orbital-railcannon-strike') {
+    if (difficulty === 'd8_d10') score += 0.4;
+    if (
+      request.faction === 'automatons' &&
+      request.missionType === 'standard' &&
+      !mods.has('complex_plotting')
+    ) {
+      score -= 1.2;
+    }
   }
   if (
     strat.id === 'orbital-laser' &&
@@ -2011,6 +2059,7 @@ function scoreStratagem(
     if (
       PURE_AT_SUPPORTS.has(strat.id) ||
       strat.id === 'eat-411-leveller' ||
+      strat.id === 'ms-11-solo-silo' ||
       strat.id === 'e-at-12-anti-tank-emplacement'
     ) {
       score += 3.0;
@@ -2122,7 +2171,7 @@ function scoreStratagem(
       score += 1.3;
     }
     if (ACID_SURVIVAL_BACKPACKS.has(strat.id)) {
-      score += 1.0;
+      score += strat.id === 'sh-32-shield-generator-pack' ? 1.5 : 1.0;
     }
     if (ACID_AT_OVERKILL_STRATS.has(strat.id)) {
       score -= 0.5;
@@ -2405,7 +2454,7 @@ function computeComboPenalties(
   let narrowAtCount = 0;
   let hasSoloSilo = false;
   let hasPermanentSupport = false;
-  let hasAnySupport = false;
+  let hasOtherSupport = false;
   let primarySupports = 0;
   let expendableATs = 0;
 
@@ -2414,7 +2463,7 @@ function computeComboPenalties(
     if (NARROW_AT_STRIKES.has(s.id)) narrowAtCount += 1;
     if (s.id === 'ms-11-solo-silo') hasSoloSilo = true;
     if (isPermanentSupportWeapon(s)) hasPermanentSupport = true;
-    if (isSupportWeaponStratagem(s)) hasAnySupport = true;
+    if (s.id !== 'ms-11-solo-silo' && isSupportWeaponStratagem(s)) hasOtherSupport = true;
     if (isExpendableAtStratagem(s)) expendableATs += 1;
     else if (isPrimarySupportWeapon(s)) primarySupports += 1;
   }
@@ -2438,7 +2487,7 @@ function computeComboPenalties(
   if (hasSoloSilo) {
     if (hasPermanentSupport) {
       penalty += 3.5;
-    } else if (hasAnySupport) {
+    } else if (hasOtherSupport) {
       penalty += 1.5;
     }
   }
@@ -2510,6 +2559,18 @@ function evaluateComboScore(
     combo.some((s) => SUPPORT_AT_STRATS.has(s.id))
   ) {
     total += 5.5;
+  }
+
+  // Support playstyle on Defense 20m: penalize combos leaving Med penetration below 70%
+  if (request.playstyle === 'support' && request.missionType === 'defense') {
+    const medPen = computeCoverage(
+      [context.primary, context.secondary, context.grenade, context.armor],
+      combo,
+      request.faction
+    ).medPen;
+    if (medPen < 70) {
+      total -= 7.5;
+    }
   }
 
   // Support playstyle guarantees/strongly prioritizes at least 1 team utility stratagem on 40m & 20m
@@ -2675,7 +2736,7 @@ function pickOptimalStratagemCombo(
   for (const s of sortedPool.filter(isSupportWeaponStratagem).slice(0, 4)) {
     candidateMap.set(s.id, s);
   }
-  for (const s of sortedPool.filter(isExpendableAtStratagem).slice(0, 2)) {
+  for (const s of sortedPool.filter(isExpendableAtStratagem).slice(0, 4)) {
     candidateMap.set(s.id, s);
   }
   for (const s of sortedPool.filter((x) => ANTI_BREACH_STRATS.has(x.id)).slice(0, 2)) {
@@ -2696,6 +2757,24 @@ function pickOptimalStratagemCombo(
       .slice(0, 3)) {
       candidateMap.set(s.id, s);
     }
+    if (request.missionType === 'defense') {
+      for (const s of sortedPool
+        .filter((x) => hasTag(getEffectiveStratagemTags(x, request.faction), 'med_pen'))
+        .slice(0, 3)) {
+        candidateMap.set(s.id, s);
+      }
+    }
+  }
+  if (
+    request.faction === 'automatons' &&
+    (request.playstyle === 'tank_survival' ||
+      request.partyGap === 'solo_oma' ||
+      request.missionType === 'standard')
+  ) {
+    const shieldPack = sortedPool.find(
+      (x) => x.id === 'sh-32-shield-generator-pack'
+    );
+    if (shieldPack) candidateMap.set(shieldPack.id, shieldPack);
   }
   if (
     request.playstyle === 'tank_survival' &&
@@ -4254,6 +4333,12 @@ export function pickOffMetaAnchor(
     pool = baseCandidates.filter((s) => !currentSet.has(s.id));
   }
 
+  const roboticsTier = getShipTier(profile, 'robotics');
+  const isUnupgradedCombatSentry = (s: Stratagem) =>
+    roboticsTier < 2 &&
+    hasTag(s.tags, 'sentry') &&
+    !ROBOTICS_EXEMPT_SENTRIES.has(s.id);
+
   let suitable = pool.filter((s) => isSuitableFreshAnchor(s, request));
   if (suitable.length === 0) {
     suitable = pool.filter(
@@ -4263,12 +4348,21 @@ export function pickOffMetaAnchor(
   }
   if (suitable.length === 0) return null;
 
+  if (roboticsTier < 2) {
+    const preferred = suitable.filter((s) => !isUnupgradedCombatSentry(s));
+    if (preferred.length > 0) {
+      suitable = preferred;
+    }
+  }
+
   const weighted = suitable.map((s) => {
     const rating = s.factionRatings[request.faction] ?? 5;
     const missionMod = s.missionModifiers?.[request.missionType] ?? 0;
     const tierBonus =
       s.priorityTier === 'A' ? 1.5 : s.priorityTier === 'B' ? 1.2 : 0.8;
-    const weight = Math.max(0.5, rating + missionMod - 5 + tierBonus);
+    const sentryMult = isUnupgradedCombatSentry(s) ? 0.2 : 1;
+    const weight =
+      Math.max(0.5, rating + missionMod - 5 + tierBonus) * sentryMult;
     return { id: s.id, weight };
   });
 

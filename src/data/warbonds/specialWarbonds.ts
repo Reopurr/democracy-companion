@@ -393,7 +393,7 @@ export const DESERT_LEGIONNAIRES: Warbond = {
           medalCost: 45,
           isCosmetic: false,
           tags: ['med_pen', 'anti_tank'],
-          factionRatings: { terminids: 7, automatons: 10, illuminate: 8 },
+          factionRatings: { terminids: 7, automatons: 9, illuminate: 8 },
           notesRu: 'ОСТОРОЖНО: выстрел по Персональному щиту вызывает катастрофический взрыв!',
           gridSpan: { colSpan: 2 },
         },
