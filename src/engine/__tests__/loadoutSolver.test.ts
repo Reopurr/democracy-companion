@@ -3909,7 +3909,7 @@ describe('loadoutSolver', () => {
     assert.ok(clipboard.includes('+50% вызов'));
   });
 
-  it('applies acid_storms, complex_plotting, orbital_fluctuations, poor_intel, dss_exosuit_reserves, and free_offensive_stratagem', () => {
+  it('applies acid_storms, complex_plotting, orbital_fluctuations, dss_exosuit_reserves, and free_offensive_stratagem', () => {
     const sandbox = createSandboxPreset();
     const evalWith = (
       modifiers: MissionModifier[],
@@ -4026,34 +4026,7 @@ describe('loadoutSolver', () => {
     };
     assert.equal(ofEagle500Diff(lowHangar), 0);
 
-    // 4. poor_intel
-    assert.ok(
-      (evalWith(['poor_intel'], { armor: 'sc-30-trailblazer-scout' }).slots.armor?.score ?? 0) -
-        (evalWith([], { armor: 'sc-30-trailblazer-scout' }).slots.armor?.score ?? 0) >=
-        1.9
-    );
-    assert.ok(
-      (evalWith(['poor_intel'], { booster: 'booster-uav-recon' }).slots.booster?.score ?? 0) -
-        (evalWith([], { booster: 'booster-uav-recon' }).slots.booster?.score ?? 0) >=
-        2.1
-    );
-    assert.ok(
-      (evalWith(['poor_intel'], { booster: 'booster-stamina-enhancement' }).slots.booster?.score ?? 0) -
-        (evalWith([], { booster: 'booster-stamina-enhancement' }).slots.booster?.score ?? 0) >=
-        0.9
-    );
-    assert.ok(
-      (evalWith(['poor_intel'], { stratagem1: 'lift-850-jump-pack' }).slots.stratagem1?.score ?? 0) -
-        (evalWith([], { stratagem1: 'lift-850-jump-pack' }).slots.stratagem1?.score ?? 0) >=
-        0.9
-    );
-    assert.ok(
-      (evalWith(['poor_intel'], { stratagem1: 'm-102-fast-recon-vehicle' }).slots.stratagem1?.score ?? 0) -
-        (evalWith([], { stratagem1: 'm-102-fast-recon-vehicle' }).slots.stratagem1?.score ?? 0) >=
-        0.9
-    );
-
-    // 5. dss_exosuit_reserves (+3.2 to exosuits only, not FRV/Bastion; lands in top-4)
+    // 4. dss_exosuit_reserves (+3.2 to exosuits only, not FRV/Bastion; lands in top-4)
     const dssDiff = (id: string) =>
       (evalWith(['dss_exosuit_reserves'], { stratagem1: id }).slots.stratagem1?.score ?? 0) -
       (evalWith([], { stratagem1: id }).slots.stratagem1?.score ?? 0);
@@ -4079,7 +4052,7 @@ describe('loadoutSolver', () => {
       `Expected an Exosuit in top-4 with dss_exosuit_reserves, got ${dssStrats.map((s) => s.id).join(', ')}`
     );
 
-    // 6. free_offensive_stratagem (-0.8 offensive, +0.7 support/backpack/sentry/vehicle, preserves coverage)
+    // 5. free_offensive_stratagem (-0.8 offensive, +0.7 support/backpack/sentry/vehicle, preserves coverage)
     const freeRedDiff = (
       id: string,
       companions: [string, string, string]

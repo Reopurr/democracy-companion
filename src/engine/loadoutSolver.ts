@@ -724,7 +724,6 @@ const MISSION_MODIFIER_ORDER: MissionModifier[] = [
   'acid_storms',
   'complex_plotting',
   'orbital_fluctuations',
-  'poor_intel',
   'dss_exosuit_reserves',
   'free_offensive_stratagem',
 ];
@@ -822,13 +821,6 @@ const ORBITAL_FLUCTUATIONS_SHORT_CD_BONUS: Record<string, number> = {
   'eagle-airstrike': 1.0,
 };
 
-const POOR_INTEL_MOBILITY_STRATS = new Set([
-  'lift-850-jump-pack',
-  'lift-182-warp-pack',
-  'm-102-fast-recon-vehicle',
-  'm-103-supply-frv',
-]);
-
 function normalizeModifiers(
   request: Pick<LoadoutRequest, 'modifiers' | 'biome'>
 ): MissionModifier[] {
@@ -886,7 +878,6 @@ const MODIFIER_LABEL_RU: Record<MissionModifier, string> = {
   acid_storms: 'Кислотные бури',
   complex_plotting: '+50% вызов',
   orbital_fluctuations: '+25% КД',
-  poor_intel: 'Скрытые цели',
   dss_exosuit_reserves: 'DSS: Мехи −35%',
   free_offensive_stratagem: 'Беспл. ударка',
 };
@@ -898,7 +889,6 @@ const MODIFIER_LABEL_EN: Record<MissionModifier, string> = {
   acid_storms: 'Acid Storms',
   complex_plotting: 'Complex Plotting (+50% call-in)',
   orbital_fluctuations: 'Orbital Fluctuations (+25% CD)',
-  poor_intel: 'Poor Intel',
   dss_exosuit_reserves: 'DSS: Exosuit Reserves (−35% CD)',
   free_offensive_stratagem: 'Free Offensive Stratagem',
 };
@@ -1151,13 +1141,6 @@ function scoreItemBase(
       score += 1.2;
     }
     if (item.id === 'booster-vitality-enhancement') score += 1.4;
-  }
-  if (mods.has('poor_intel')) {
-    if (item.type === 'armor' && item.armorPassive?.id === 'scout') {
-      score += 2.0;
-    }
-    if (item.id === 'booster-uav-recon') score += 2.2;
-    if (item.id === 'booster-stamina-enhancement') score += 1.0;
   }
 
   // Anchor adaptations for equipment
@@ -2170,11 +2153,6 @@ function scoreStratagem(
       score += ORBITAL_FLUCTUATIONS_SHORT_CD_BONUS[strat.id];
     } else if (strat.id === 'eagle-500kg-bomb' && hangarTier >= 3) {
       score += 0.9;
-    }
-  }
-  if (mods.has('poor_intel')) {
-    if (POOR_INTEL_MOBILITY_STRATS.has(strat.id)) {
-      score += 1.0;
     }
   }
   if (mods.has('dss_exosuit_reserves')) {
@@ -3224,14 +3202,6 @@ function buildModifierNotes(
               ? '+25% КД стратагем: штраф долгим орбиталкам (≥180с); усилены короткие КД и многозарядные Орлы.'
               : '+25% КД стратагем: штраф долгим орбиталкам (≥180с); усилены короткие КД и многозарядные Орлы.',
         ];
-      case 'poor_intel':
-        return [
-          isEnOnly
-            ? 'Poor Intel: favors Scout armor, UAV Recon Booster, Stamina Enhancement, and mobility packs/FRV.'
-            : isRuOnly
-              ? 'Скрытые цели: усилены броня Разведчик, БПЛА-разведка, Выносливость, мобильные ранцы и FRV.'
-              : 'Скрытые цели: усилены броня Scout, UAV Recon Booster, Stamina Enhancement, мобильные ранцы и FRV.',
-        ];
       case 'dss_exosuit_reserves':
         return [
           isEnOnly
@@ -3307,15 +3277,6 @@ function buildModifierNotes(
       isEnOnly
         ? '+25% CD (−long orbitals, +short CD/Eagles)'
         : '+25% КД (−долгие орбиталки, +короткие КД/Орлы)'
-    );
-  }
-  if (mods.has('poor_intel')) {
-    parts.push(
-      isEnOnly
-        ? 'Poor Intel (+Scout/UAV/Stamina/mobility)'
-        : isRuOnly
-          ? 'Скрытые цели (+Разведчик/БПЛА/Выносливость/мобильность)'
-          : 'Скрытые цели (+Scout/UAV/Stamina/мобильность)'
     );
   }
   if (mods.has('dss_exosuit_reserves')) {

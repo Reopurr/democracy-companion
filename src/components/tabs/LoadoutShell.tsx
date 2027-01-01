@@ -86,7 +86,7 @@ const DIFFICULTY_TIERS: Array<{
 ];
 
 const MODIFIER_GROUPS: Array<{
-  id: 'environment' | 'operation' | 'dss';
+  id: 'environment' | 'operation_dss';
   labelEn: string;
   labelRu: string;
   items: Array<{
@@ -150,9 +150,9 @@ const MODIFIER_GROUPS: Array<{
     ],
   },
   {
-    id: 'operation',
-    labelEn: 'Operation',
-    labelRu: 'Усложнения',
+    id: 'operation_dss',
+    labelEn: 'Operation / DSS',
+    labelRu: 'Операция / DSS',
     items: [
       {
         id: 'complex_plotting',
@@ -176,24 +176,6 @@ const MODIFIER_GROUPS: Array<{
         tooltipEnRu:
           'Orbital Fluctuations (+25% CD): штраф долгим орбиталкам (≥180с) · бонус коротким КД и многозарядным Орлам.',
       },
-      {
-        id: 'poor_intel',
-        labelEn: 'Poor Intel',
-        labelRu: 'Скрытые цели',
-        tooltipEn:
-          'Hidden objectives: boosts Scout armor (+2.0), UAV Recon (+2.2), Stamina (+1.0), mobility packs, and FRV.',
-        tooltipRu:
-          'Скрытые цели: бонус броне Разведчик (+2.0), БПЛА-разведке (+2.2), Выносливости (+1.0), ранцам и FRV.',
-        tooltipEnRu:
-          'Poor Intel: бонус броне Scout (+2.0), UAV Recon (+2.2), Stamina (+1.0), мобильным ранцам и FRV.',
-      },
-    ],
-  },
-  {
-    id: 'dss',
-    labelEn: 'DSS / Bonus',
-    labelRu: 'DSS / Бонус',
-    items: [
       {
         id: 'dss_exosuit_reserves',
         labelEn: 'DSS: Mechs −35%',

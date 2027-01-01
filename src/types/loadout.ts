@@ -18,7 +18,6 @@ export type MissionModifier =
   | 'acid_storms'
   | 'complex_plotting'
   | 'orbital_fluctuations'
-  | 'poor_intel'
   | 'dss_exosuit_reserves'
   | 'free_offensive_stratagem';
 
