@@ -11,6 +11,17 @@ export type DifficultyTier = 'd1_d4' | 'd5_d7' | 'd8_d10';
 
 export type BiomeId = 'standard' | 'urban_jungle' | 'cold' | 'hot';
 
+export type MissionModifier =
+  | 'urban_jungle'
+  | 'extreme_heat'
+  | 'extreme_cold'
+  | 'acid_storms'
+  | 'complex_plotting'
+  | 'orbital_fluctuations'
+  | 'poor_intel'
+  | 'dss_exosuit_reserves'
+  | 'free_offensive_stratagem';
+
 export type PlaystyleId =
   | 'solo_carry'
   | 'max_dps'
@@ -36,6 +47,8 @@ export interface LoadoutRequest {
   excludedStratagemIds?: string[];
   softPenalizeIds?: string[];
   softPenaltyWeight?: number;
+  modifiers?: MissionModifier[];
+  /** @deprecated Mapped automatically to `modifiers` when `modifiers` is omitted. */
   biome?: BiomeId;
 }
 

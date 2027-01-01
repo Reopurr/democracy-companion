@@ -18,6 +18,7 @@ import type {
   LoadoutAlternative,
   LoadoutRequest,
   LoadoutSlotKey,
+  MissionModifier,
   UserProfile,
 } from '../../types';
 
@@ -2819,16 +2820,29 @@ describe('loadoutSolver', () => {
         sandbox
       ).slots.stratagem1?.score ?? 0;
 
-    // MLS-4X Commando is close to EAT-17 and Quasar on D8-D10 & Blitz (not lagging by 3 points)
+    // MLS-4X Commando shines on Blitz; on Standard 40m Quasar/RR stay ahead on Automatons while Commando remains competitive
     for (const faction of ['terminids', 'automatons'] as const) {
       for (const missionType of ['standard', 'blitz'] as const) {
         const commando = score('mls-4x-commando', faction, missionType);
         const eat = score('eat-17-expendable-anti-tank', faction, missionType);
         const quasar = score('las-99-quasar-cannon', faction, missionType);
-        assert.ok(
-          eat - commando <= 1.2 && quasar - commando <= 1.2,
-          `Expected Commando (${commando}) close to EAT-17 (${eat}) and Quasar (${quasar}) on ${faction}/${missionType}`
-        );
+        if (missionType === 'blitz') {
+          assert.ok(
+            eat - commando <= 1.2 && quasar - commando <= 1.2,
+            `Expected Commando (${commando}) close to EAT-17 (${eat}) and Quasar (${quasar}) on ${faction}/${missionType}`
+          );
+        } else {
+          assert.ok(
+            quasar - commando <= 2.3,
+            `Expected Commando (${commando}) competitive with Quasar (${quasar}) on ${faction}/${missionType}`
+          );
+          if (faction === 'automatons') {
+            assert.ok(
+              quasar > commando,
+              `Expected Quasar (${quasar}) to outscore Commando (${commando}) on automatons/standard`
+            );
+          }
+        }
       }
     }
 
@@ -3618,9 +3632,29 @@ describe('loadoutSolver', () => {
     assert.ok(picked && !excludedSet.has(picked));
   });
 
-  it('applies cold, hot, and urban_jungle biome modifiers and emits biome notes', () => {
+  it('applies cold, hot, and urban_jungle modifiers (including legacy biome mapping) and emits notes', () => {
     const sandbox = createSandboxPreset();
-    const scoreStrat = (
+    const scoreStratWithMods = (id: string, modifiers: MissionModifier[]) =>
+      solveLoadout(
+        {
+          faction: 'terminids',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          modifiers,
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            primary: 'ar-23-liberator',
+            secondary: 'p-2-peacemaker',
+            grenade: 'g-12-high-explosive',
+            armor: 'b-01-tactical',
+            stratagem1: id,
+          },
+        },
+        sandbox
+      );
+    const scoreStratLegacy = (
       id: string,
       biome: 'standard' | 'urban_jungle' | 'cold' | 'hot'
     ) =>
@@ -3644,9 +3678,9 @@ describe('loadoutSolver', () => {
         sandbox
       );
 
-    // Cold vs Hot on heat/laser stratagems
-    const quasarCold = scoreStrat('las-99-quasar-cannon', 'cold');
-    const quasarHot = scoreStrat('las-99-quasar-cannon', 'hot');
+    // Cold vs Hot on heat/laser stratagems (modifiers array)
+    const quasarCold = scoreStratWithMods('las-99-quasar-cannon', ['extreme_cold']);
+    const quasarHot = scoreStratWithMods('las-99-quasar-cannon', ['extreme_heat']);
     assert.ok(
       (quasarCold.slots.stratagem1?.score ?? 0) -
         (quasarHot.slots.stratagem1?.score ?? 0) >=
@@ -3656,8 +3690,30 @@ describe('loadoutSolver', () => {
     assert.ok(quasarCold.synergyNotesRu.some((n) => n.includes('Холодная планета')));
     assert.ok(quasarHot.synergyNotesRu.some((n) => n.includes('Жаркая планета')));
 
-    const laserCold = scoreStrat('las-98-laser-cannon', 'cold');
-    const laserHot = scoreStrat('las-98-laser-cannon', 'hot');
+    // Legacy biome mapping produces identical normalized modifiers & scores
+    assert.deepEqual(
+      scoreStratLegacy('las-99-quasar-cannon', 'cold').request.modifiers,
+      ['extreme_cold']
+    );
+    assert.equal(
+      scoreStratLegacy('las-99-quasar-cannon', 'cold').slots.stratagem1?.score,
+      quasarCold.slots.stratagem1?.score
+    );
+    assert.deepEqual(
+      scoreStratLegacy('las-99-quasar-cannon', 'hot').request.modifiers,
+      ['extreme_heat']
+    );
+    assert.deepEqual(
+      scoreStratLegacy('orbital-380mm-he-barrage', 'urban_jungle').request.modifiers,
+      ['urban_jungle']
+    );
+    assert.deepEqual(
+      scoreStratLegacy('las-99-quasar-cannon', 'standard').request.modifiers,
+      []
+    );
+
+    const laserCold = scoreStratWithMods('las-98-laser-cannon', ['extreme_cold']);
+    const laserHot = scoreStratWithMods('las-98-laser-cannon', ['extreme_heat']);
     assert.ok(
       (laserCold.slots.stratagem1?.score ?? 0) -
         (laserHot.slots.stratagem1?.score ?? 0) >=
@@ -3671,7 +3727,7 @@ describe('loadoutSolver', () => {
         faction: 'terminids',
         missionType: 'standard',
         difficulty: 'd8_d10',
-        biome: 'cold',
+        modifiers: ['extreme_cold'],
         playstyle: 'solo_carry',
         partyGap: 'balanced',
         takenBoosters: [],
@@ -3684,7 +3740,7 @@ describe('loadoutSolver', () => {
         faction: 'terminids',
         missionType: 'standard',
         difficulty: 'd8_d10',
-        biome: 'hot',
+        modifiers: ['extreme_heat'],
         playstyle: 'solo_carry',
         partyGap: 'balanced',
         takenBoosters: [],
@@ -3704,7 +3760,7 @@ describe('loadoutSolver', () => {
         faction: 'terminids',
         missionType: 'standard',
         difficulty: 'd8_d10',
-        biome: 'standard',
+        modifiers: [],
         playstyle: 'solo_carry',
         partyGap: 'balanced',
         takenBoosters: [],
@@ -3717,7 +3773,7 @@ describe('loadoutSolver', () => {
         faction: 'terminids',
         missionType: 'standard',
         difficulty: 'd8_d10',
-        biome: 'hot',
+        modifiers: ['extreme_heat'],
         playstyle: 'solo_carry',
         partyGap: 'balanced',
         takenBoosters: [],
@@ -3732,33 +3788,504 @@ describe('loadoutSolver', () => {
     );
 
     // Urban / Jungle vs Standard
-    const barrageStd = scoreStrat('orbital-380mm-he-barrage', 'standard');
-    const barrageUrban = scoreStrat('orbital-380mm-he-barrage', 'urban_jungle');
+    const barrageStd = scoreStratWithMods('orbital-380mm-he-barrage', []);
+    const barrageUrban = scoreStratWithMods('orbital-380mm-he-barrage', ['urban_jungle']);
     assert.ok(
       (barrageUrban.slots.stratagem1?.score ?? 0) <
         (barrageStd.slots.stratagem1?.score ?? 0) - 1.5
     );
     assert.ok(barrageUrban.synergyNotesRu.some((n) => n.includes('Город / Джунгли')));
 
-    const eagle500Std = scoreStrat('eagle-500kg-bomb', 'standard');
-    const eagle500Urban = scoreStrat('eagle-500kg-bomb', 'urban_jungle');
+    const eagle500Std = scoreStratWithMods('eagle-500kg-bomb', []);
+    const eagle500Urban = scoreStratWithMods('eagle-500kg-bomb', ['urban_jungle']);
     assert.ok(
       (eagle500Urban.slots.stratagem1?.score ?? 0) <
         (eagle500Std.slots.stratagem1?.score ?? 0) - 1.5
     );
 
-    const sentryStd = scoreStrat('a-ac-8-autocannon-sentry', 'standard');
-    const sentryUrban = scoreStrat('a-ac-8-autocannon-sentry', 'urban_jungle');
+    const sentryStd = scoreStratWithMods('a-ac-8-autocannon-sentry', []);
+    const sentryUrban = scoreStratWithMods('a-ac-8-autocannon-sentry', ['urban_jungle']);
     assert.ok(
       (sentryUrban.slots.stratagem1?.score ?? 0) >
         (sentryStd.slots.stratagem1?.score ?? 0) + 1.0
     );
 
-    const exoStd = scoreStrat('exo-49-emancipator-exosuit', 'standard');
-    const exoUrban = scoreStrat('exo-49-emancipator-exosuit', 'urban_jungle');
+    const exoStd = scoreStratWithMods('exo-49-emancipator-exosuit', []);
+    const exoUrban = scoreStratWithMods('exo-49-emancipator-exosuit', ['urban_jungle']);
     assert.ok(
       (exoUrban.slots.stratagem1?.score ?? 0) >
         (exoStd.slots.stratagem1?.score ?? 0) + 1.0
+    );
+  });
+
+  it('stacks multi-select modifiers including heat+cold temperature swings and compact notes', () => {
+    const sandbox = createSandboxPreset();
+    const combinedMods: MissionModifier[] = [
+      'urban_jungle',
+      'extreme_heat',
+      'extreme_cold',
+      'complex_plotting',
+    ];
+    const evalLoadout = (
+      modifiers: MissionModifier[],
+      overrides: Partial<Record<LoadoutSlotKey, string>>
+    ) =>
+      solveLoadout(
+        {
+          faction: 'automatons',
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          modifiers,
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            primary: 'las-16-sickle',
+            secondary: 'p-2-peacemaker',
+            grenade: 'g-12-high-explosive',
+            armor: 'b-01-tactical',
+            booster: 'booster-stamina-enhancement',
+            ...overrides,
+          },
+        },
+        sandbox
+      );
+
+    // Extreme heat + extreme cold cancel on LAS-16 Sickle while keeping Stamina Enhancement bonus
+    const tempSwingOnly = evalLoadout(['extreme_heat', 'extreme_cold'], {});
+    const baseline = evalLoadout([], {});
+    assert.ok(
+      Math.abs(
+        (tempSwingOnly.slots.primary?.score ?? 0) -
+          (baseline.slots.primary?.score ?? 0)
+      ) <= 0.11,
+      `Expected heat+cold to cancel on Sickle (${tempSwingOnly.slots.primary?.score} vs ${baseline.slots.primary?.score})`
+    );
+    assert.ok(
+      (tempSwingOnly.slots.booster?.score ?? 0) -
+        (baseline.slots.booster?.score ?? 0) >=
+        1.7,
+      `Expected Stamina bonus preserved on heat+cold (${tempSwingOnly.slots.booster?.score} vs ${baseline.slots.booster?.score})`
+    );
+    assert.ok(
+      tempSwingOnly.synergyNotesRu.some((n) => n.includes('Перепады температур'))
+    );
+
+    // Heat + cold almost cancel on Quasar (-1.8 + 1.6 = -0.2); combined with complex_plotting (+0.8 support) = +0.6
+    const quasarBase = evalLoadout([], { stratagem1: 'las-99-quasar-cannon' });
+    const quasarTempSwing = evalLoadout(['extreme_heat', 'extreme_cold'], {
+      stratagem1: 'las-99-quasar-cannon',
+    });
+    const quasarCombined = evalLoadout(combinedMods, {
+      stratagem1: 'las-99-quasar-cannon',
+    });
+    assert.ok(
+      Math.abs(
+        (quasarTempSwing.slots.stratagem1?.score ?? 0) -
+          (quasarBase.slots.stratagem1?.score ?? 0)
+      ) <= 0.3,
+      `Expected heat+cold to nearly cancel on Quasar (${quasarTempSwing.slots.stratagem1?.score} vs ${quasarBase.slots.stratagem1?.score})`
+    );
+    assert.ok(
+      (quasarCombined.slots.stratagem1?.score ?? 0) >
+        (quasarBase.slots.stratagem1?.score ?? 0) + 0.4
+    );
+
+    // Compact merged note: exactly 1 modifier summary line for 4 modifiers
+    const modifierNotes = quasarCombined.synergyNotesRu.filter(
+      (n) => n.startsWith('Условия (4):')
+    );
+    assert.equal(modifierNotes.length, 1);
+    assert.ok(modifierNotes[0].includes('Перепады температур'));
+    assert.ok(modifierNotes[0].includes('Город/Джунгли'));
+    assert.ok(modifierNotes[0].includes('+50% вызов'));
+
+    // Clipboard includes all active modifiers
+    const clipboard = formatLoadoutForClipboard(quasarCombined, 'en-ru');
+    assert.ok(clipboard.includes('Условия:'));
+    assert.ok(clipboard.includes('Город / Джунгли'));
+    assert.ok(clipboard.includes('Жара'));
+    assert.ok(clipboard.includes('Холод'));
+    assert.ok(clipboard.includes('+50% вызов'));
+  });
+
+  it('applies acid_storms, complex_plotting, orbital_fluctuations, poor_intel, dss_exosuit_reserves, and free_offensive_stratagem', () => {
+    const sandbox = createSandboxPreset();
+    const evalWith = (
+      modifiers: MissionModifier[],
+      overrides: Partial<Record<LoadoutSlotKey, string>>,
+      profile: UserProfile = sandbox,
+      faction: 'terminids' | 'automatons' | 'illuminate' = 'automatons'
+    ) =>
+      solveLoadout(
+        {
+          faction,
+          missionType: 'standard',
+          difficulty: 'd8_d10',
+          modifiers,
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            primary: 'ar-23-liberator',
+            secondary: 'p-2-peacemaker',
+            grenade: 'g-12-high-explosive',
+            armor: 'b-01-tactical',
+            ...overrides,
+          },
+        },
+        profile
+      );
+
+    // 1. acid_storms
+    const acidDiffStrat = (id: string) =>
+      (evalWith(['acid_storms'], { stratagem1: id }).slots.stratagem1?.score ?? 0) -
+      (evalWith([], { stratagem1: id }).slots.stratagem1?.score ?? 0);
+    assert.ok(acidDiffStrat('mg-43-machine-gun') >= 1.4);
+    assert.ok(acidDiffStrat('m-105-stalwart') >= 1.4);
+    assert.ok(acidDiffStrat('ac-8-autocannon') >= 1.4);
+    assert.ok(acidDiffStrat('las-98-laser-cannon') >= 1.4);
+    assert.ok(acidDiffStrat('a-g-16-gatling-sentry') >= 1.4);
+    assert.ok(acidDiffStrat('a-mg-43-machine-gun-sentry') >= 1.4);
+    assert.ok(acidDiffStrat('ax-ar-23-guard-dog') >= 1.2);
+    assert.ok(acidDiffStrat('sh-32-shield-generator-pack') >= 0.9);
+    assert.ok(acidDiffStrat('faf-14-spear') <= -0.4);
+    assert.ok(acidDiffStrat('orbital-railcannon-strike') <= -0.4);
+    assert.ok(
+      (evalWith(['acid_storms'], { primary: 'ar-23-liberator' }).slots.primary?.score ?? 0) -
+        (evalWith([], { primary: 'ar-23-liberator' }).slots.primary?.score ?? 0) >=
+        1.2
+    );
+    assert.ok(
+      (evalWith(['acid_storms'], { armor: 'cm-09-bonesnapper' }).slots.armor?.score ?? 0) -
+        (evalWith([], { armor: 'cm-09-bonesnapper' }).slots.armor?.score ?? 0) >=
+        1.1
+    );
+    assert.ok(
+      (evalWith(['acid_storms'], { armor: 'b-01-tactical' }).slots.armor?.score ?? 0) -
+        (evalWith([], { armor: 'b-01-tactical' }).slots.armor?.score ?? 0) >=
+        1.1
+    );
+    assert.ok(
+      (evalWith(['acid_storms'], { booster: 'booster-vitality-enhancement' }).slots.booster?.score ?? 0) -
+        (evalWith([], { booster: 'booster-vitality-enhancement' }).slots.booster?.score ?? 0) >=
+        1.3
+    );
+
+    // 2. complex_plotting
+    const cpDiff = (id: string) =>
+      (evalWith(['complex_plotting'], { stratagem1: id }).slots.stratagem1?.score ?? 0) -
+      (evalWith([], { stratagem1: id }).slots.stratagem1?.score ?? 0);
+    assert.ok(cpDiff('orbital-precision-strike') <= -1.9);
+    assert.ok(cpDiff('eagle-500kg-bomb') <= -1.5);
+    assert.ok(cpDiff('eagle-airstrike') <= -1.1);
+    assert.ok(cpDiff('orbital-380mm-he-barrage') <= -1.3);
+    assert.ok(cpDiff('orbital-railcannon-strike') >= 1.2);
+    assert.ok(cpDiff('orbital-laser') >= 1.0);
+    assert.ok(cpDiff('eagle-strafing-run') >= 0.9);
+    assert.ok(cpDiff('las-99-quasar-cannon') >= 0.7);
+    assert.ok(cpDiff('sh-32-shield-generator-pack') >= 0.7);
+    assert.ok(cpDiff('a-ac-8-autocannon-sentry') >= 0.7);
+
+    // 3. orbital_fluctuations
+    const ofDiff = (id: string, profile: UserProfile = sandbox) =>
+      (evalWith(['orbital_fluctuations'], { stratagem1: id }, profile).slots.stratagem1?.score ?? 0) -
+      (evalWith([], { stratagem1: id }, profile).slots.stratagem1?.score ?? 0);
+    assert.ok(ofDiff('orbital-380mm-he-barrage') <= -1.4);
+    assert.ok(ofDiff('orbital-laser') <= -1.4);
+    assert.ok(ofDiff('orbital-railcannon-strike') <= -1.4);
+    assert.ok(ofDiff('orbital-120mm-he-barrage') <= -1.4);
+    assert.ok(ofDiff('eat-17-expendable-anti-tank') >= 1.1);
+    assert.ok(ofDiff('las-99-quasar-cannon') >= 1.0);
+    assert.ok(ofDiff('orbital-gas-strike') >= 1.0);
+    assert.ok(ofDiff('orbital-gatling-barrage') >= 1.0);
+    assert.ok(ofDiff('a-mg-43-machine-gun-sentry') >= 1.0);
+    assert.ok(ofDiff('eagle-strafing-run') >= 1.0);
+    const fixedEagle500Overrides: Partial<Record<LoadoutSlotKey, string>> = {
+      stratagem1: 'eagle-500kg-bomb',
+      stratagem2: 'ac-8-autocannon',
+      stratagem3: 'a-ac-8-autocannon-sentry',
+      stratagem4: 'orbital-gas-strike',
+    };
+    const ofEagle500Diff = (profile: UserProfile) =>
+      (evalWith(['orbital_fluctuations'], fixedEagle500Overrides, profile).slots.stratagem1?.score ?? 0) -
+      (evalWith([], fixedEagle500Overrides, profile).slots.stratagem1?.score ?? 0);
+    assert.ok(ofEagle500Diff(sandbox) >= 0.8);
+    const lowHangar: UserProfile = {
+      ...createCleanProfile('NoHangar'),
+      unlockedStratagems: [
+        'eagle-500kg-bomb',
+        'ac-8-autocannon',
+        'a-ac-8-autocannon-sentry',
+        'orbital-gas-strike',
+      ],
+      shipModuleTiers: {
+        ...createCleanProfile('NoHangar').shipModuleTiers,
+        hangar: 2,
+      },
+    };
+    assert.equal(ofEagle500Diff(lowHangar), 0);
+
+    // 4. poor_intel
+    assert.ok(
+      (evalWith(['poor_intel'], { armor: 'sc-30-trailblazer-scout' }).slots.armor?.score ?? 0) -
+        (evalWith([], { armor: 'sc-30-trailblazer-scout' }).slots.armor?.score ?? 0) >=
+        1.9
+    );
+    assert.ok(
+      (evalWith(['poor_intel'], { booster: 'booster-uav-recon' }).slots.booster?.score ?? 0) -
+        (evalWith([], { booster: 'booster-uav-recon' }).slots.booster?.score ?? 0) >=
+        2.1
+    );
+    assert.ok(
+      (evalWith(['poor_intel'], { booster: 'booster-stamina-enhancement' }).slots.booster?.score ?? 0) -
+        (evalWith([], { booster: 'booster-stamina-enhancement' }).slots.booster?.score ?? 0) >=
+        0.9
+    );
+    assert.ok(
+      (evalWith(['poor_intel'], { stratagem1: 'lift-850-jump-pack' }).slots.stratagem1?.score ?? 0) -
+        (evalWith([], { stratagem1: 'lift-850-jump-pack' }).slots.stratagem1?.score ?? 0) >=
+        0.9
+    );
+    assert.ok(
+      (evalWith(['poor_intel'], { stratagem1: 'm-102-fast-recon-vehicle' }).slots.stratagem1?.score ?? 0) -
+        (evalWith([], { stratagem1: 'm-102-fast-recon-vehicle' }).slots.stratagem1?.score ?? 0) >=
+        0.9
+    );
+
+    // 5. dss_exosuit_reserves (+3.2 to exosuits only, not FRV/Bastion; lands in top-4)
+    const dssDiff = (id: string) =>
+      (evalWith(['dss_exosuit_reserves'], { stratagem1: id }).slots.stratagem1?.score ?? 0) -
+      (evalWith([], { stratagem1: id }).slots.stratagem1?.score ?? 0);
+    assert.ok(dssDiff('exo-49-emancipator-exosuit') >= 3.1);
+    assert.ok(dssDiff('exo-45-patriot-exosuit') >= 3.1);
+    assert.ok(Math.abs(dssDiff('m-102-fast-recon-vehicle')) < 0.01);
+    assert.ok(Math.abs(dssDiff('td-220-bastion-mk-xvi')) < 0.01);
+    const dssAuto = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        modifiers: ['dss_exosuit_reserves'],
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    const dssStrats = getSelectedStratagems(dssAuto);
+    assert.ok(
+      dssStrats.some((s) => s.id.startsWith('exo-')),
+      `Expected an Exosuit in top-4 with dss_exosuit_reserves, got ${dssStrats.map((s) => s.id).join(', ')}`
+    );
+
+    // 6. free_offensive_stratagem (-0.8 offensive, +0.7 support/backpack/sentry/vehicle, preserves coverage)
+    const freeRedDiff = (
+      id: string,
+      companions: [string, string, string]
+    ) => {
+      const ov: Partial<Record<LoadoutSlotKey, string>> = {
+        stratagem1: id,
+        stratagem2: companions[0],
+        stratagem3: companions[1],
+        stratagem4: companions[2],
+      };
+      return (
+        (evalWith(['free_offensive_stratagem'], ov).slots.stratagem1?.score ?? 0) -
+        (evalWith([], ov).slots.stratagem1?.score ?? 0)
+      );
+    };
+    assert.ok(
+      freeRedDiff('eagle-airstrike', [
+        'gr-8-recoilless-rifle',
+        'orbital-120mm-he-barrage',
+        'a-ac-8-autocannon-sentry',
+      ]) <= -0.7
+    );
+    assert.ok(
+      freeRedDiff('orbital-120mm-he-barrage', [
+        'gr-8-recoilless-rifle',
+        'eagle-airstrike',
+        'a-ac-8-autocannon-sentry',
+      ]) <= -0.7
+    );
+    assert.ok(
+      freeRedDiff('ac-8-autocannon', [
+        'eagle-airstrike',
+        'orbital-120mm-he-barrage',
+        'a-ac-8-autocannon-sentry',
+      ]) >= 0.6
+    );
+    assert.ok(
+      freeRedDiff('sh-32-shield-generator-pack', [
+        'las-99-quasar-cannon',
+        'eagle-airstrike',
+        'orbital-120mm-he-barrage',
+      ]) >= 0.6
+    );
+    assert.ok(
+      freeRedDiff('a-ac-8-autocannon-sentry', [
+        'gr-8-recoilless-rifle',
+        'eagle-airstrike',
+        'orbital-120mm-he-barrage',
+      ]) >= 0.6
+    );
+    const freeRedAuto = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        modifiers: ['free_offensive_stratagem'],
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+      },
+      sandbox
+    );
+    assert.ok(freeRedAuto.coverage.chaff > 0);
+    assert.ok(freeRedAuto.coverage.medPen > 0);
+    assert.ok(freeRedAuto.coverage.antiTank > 0);
+    assert.ok(freeRedAuto.coverage.spawner > 0);
+  });
+
+  it('applies Automatons Standard 40m balance tweaks (Commando vs Quasar/RR, anti-double-sentry, heavy armor Stamina)', () => {
+    const sandbox = createSandboxPreset();
+    const scoreStd = (id: string, missionType: 'standard' | 'blitz' = 'standard') =>
+      solveLoadout(
+        {
+          faction: 'automatons',
+          missionType,
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            primary: 'ar-23-liberator',
+            secondary: 'p-2-peacemaker',
+            grenade: 'g-12-high-explosive',
+            armor: 'b-01-tactical',
+            stratagem1: id,
+          },
+        },
+        sandbox
+      ).slots.stratagem1?.score ?? 0;
+
+    // 1. On Standard 40m Automatons D8-D10, Quasar and Recoilless outscore Commando
+    const quasarStd = scoreStd('las-99-quasar-cannon', 'standard');
+    const rrStd = scoreStd('gr-8-recoilless-rifle', 'standard');
+    const commandoStd = scoreStd('mls-4x-commando', 'standard');
+    assert.ok(
+      quasarStd > commandoStd && rrStd > commandoStd,
+      `Expected Quasar (${quasarStd}) & RR (${rrStd}) > Commando (${commandoStd}) on Automatons Standard 40m`
+    );
+
+    // Commando retains full strength on Blitz 12m
+    const commandoBlitz = scoreStd('mls-4x-commando', 'blitz');
+    assert.ok(
+      commandoBlitz - commandoStd >= 2.5,
+      `Expected Commando much stronger on Blitz (${commandoBlitz}) vs Standard (${commandoStd})`
+    );
+
+    // 2. Soft anti-duplicate sentry penalty on Standard 40m Solo Carry when backpack slot is free
+    const quasarAutoStd = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'standard',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: { stratagem1: 'las-99-quasar-cannon' },
+      },
+      sandbox
+    );
+    const quasarAutoStrats = getSelectedStratagems(quasarAutoStd);
+    const sentryCount = quasarAutoStrats.filter((s) => s.tags.includes('sentry')).length;
+    assert.ok(
+      sentryCount <= 1,
+      `Expected <= 1 sentry when Quasar leaves backpack slot open on Automatons Standard 40m Solo Carry, got ${quasarAutoStrats.map((s) => s.id).join(', ')}`
+    );
+
+    // No anti-duplicate penalty on Defense 20m or Eradicate 15m
+    const evalComboPenalty = (missionType: 'standard' | 'defense' | 'eradicate', modifiers: MissionModifier[] = []) => {
+      const r = solveLoadout(
+        {
+          faction: 'automatons',
+          missionType,
+          difficulty: 'd8_d10',
+          modifiers,
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            stratagem1: 'las-99-quasar-cannon',
+            stratagem2: 'eagle-airstrike',
+            stratagem3: 'a-ac-8-autocannon-sentry',
+            stratagem4: 'a-mls-4x-rocket-sentry',
+          },
+        },
+        sandbox
+      );
+      return r.slots.stratagem4?.score ?? 0;
+    };
+    const stdSentryPenalized = evalComboPenalty('standard');
+    const stdUrbanNoPenalty = evalComboPenalty('standard', ['urban_jungle']);
+    assert.ok(
+      stdUrbanNoPenalty - stdSentryPenalized >= 2.5,
+      `Expected urban_jungle (+1.5 sentry, removes -1.5 penalty) to swing 2nd sentry heavily (${stdUrbanNoPenalty} vs ${stdSentryPenalized})`
+    );
+    // Double sentries on Defense 20m vs single sentry baseline (no penalty delta)
+    const defDouble = evalComboPenalty('defense');
+    const defSingle = solveLoadout(
+      {
+        faction: 'automatons',
+        missionType: 'defense',
+        difficulty: 'd8_d10',
+        playstyle: 'solo_carry',
+        partyGap: 'balanced',
+        takenBoosters: [],
+        overrides: {
+          stratagem1: 'las-99-quasar-cannon',
+          stratagem2: 'eagle-airstrike',
+          stratagem3: 'orbital-railcannon-strike',
+          stratagem4: 'a-mls-4x-rocket-sentry',
+        },
+      },
+      sandbox
+    ).slots.stratagem4?.score ?? 0;
+    assert.equal(defDouble, defSingle);
+
+    // 3. Heavy armor + Stamina Enhancement synergy (+0.6) on Standard 40m only
+    const staminaScore = (
+      armor: string,
+      missionType: 'standard' | 'defense' = 'standard'
+    ) =>
+      solveLoadout(
+        {
+          faction: 'automatons',
+          missionType,
+          difficulty: 'd8_d10',
+          playstyle: 'solo_carry',
+          partyGap: 'balanced',
+          takenBoosters: [],
+          overrides: {
+            armor,
+            booster: 'booster-stamina-enhancement',
+          },
+        },
+        sandbox
+      ).slots.booster?.score ?? 0;
+
+    assert.ok(
+      Math.abs(
+        staminaScore('fs-23-battle-master', 'standard') -
+          staminaScore('b-01-tactical', 'standard') -
+          0.6
+      ) < 0.05
+    );
+    assert.equal(
+      staminaScore('fs-23-battle-master', 'defense'),
+      staminaScore('b-01-tactical', 'defense')
     );
   });
 });

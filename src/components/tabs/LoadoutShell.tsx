@@ -38,12 +38,12 @@ import {
 import { useProfiles } from '@/store/ProfileContext';
 import type {
   ArmorClass,
-  BiomeId,
   DifficultyTier,
   FactionId,
   LanguageMode,
   LoadoutSlotItem,
   LoadoutSlotKey,
+  MissionModifier,
   MissionTypeId,
   PartyGapModifier,
   PlaystyleId,
@@ -85,26 +85,138 @@ const DIFFICULTY_TIERS: Array<{
   },
 ];
 
-const BIOME_OPTIONS: Array<{
-  id: BiomeId;
+const MODIFIER_GROUPS: Array<{
+  id: 'environment' | 'operation' | 'dss';
+  labelEn: string;
   labelRu: string;
-  hintRu: string;
+  items: Array<{
+    id: MissionModifier;
+    labelEn: string;
+    labelRu: string;
+    tooltipEn: string;
+    tooltipRu: string;
+    tooltipEnRu: string;
+  }>;
 }> = [
-  { id: 'standard', labelRu: 'Обычная', hintRu: '' },
   {
-    id: 'urban_jungle',
-    labelRu: 'Город / Джунгли',
-    hintRu: 'Преграды штрафуют залпы и бомбы Орла · бонус турелям, мехам, газу и дронам',
+    id: 'environment',
+    labelEn: 'Environment',
+    labelRu: 'Среда',
+    items: [
+      {
+        id: 'urban_jungle',
+        labelEn: 'Urban / Jungle',
+        labelRu: 'Город / Джунгли',
+        tooltipEn:
+          'Obstacles penalize barrages and Eagle bombs; boosts sentries (non-mortar), exosuits, gas, and drones.',
+        tooltipRu:
+          'Преграды штрафуют залпы и бомбы Орла · бонус турелям (кроме миномётов), мехам, газу и дронам.',
+        tooltipEnRu:
+          'Urban / Jungle: преграды штрафуют залпы и бомбы Орла · бонус турелям (кроме миномётов), мехам, газу и дронам.',
+      },
+      {
+        id: 'extreme_heat',
+        labelEn: 'Extreme Heat',
+        labelRu: 'Жара',
+        tooltipEn:
+          'Overheat penalizes laser/heat weapons; boosts ballistics and Stamina Enhancement (+1.8).',
+        tooltipRu:
+          'Перегрев штрафует лазерное и тепловое оружие · бонус баллистике и Выносливости (+1.8).',
+        tooltipEnRu:
+          'Extreme Heat: перегрев штрафует лазеры · бонус баллистике и Stamina Enhancement (+1.8).',
+      },
+      {
+        id: 'extreme_cold',
+        labelEn: 'Extreme Cold',
+        labelRu: 'Холод',
+        tooltipEn:
+          'Faster cooling boosts laser/heat stratagems (+1.6) and equipment (+1.5).',
+        tooltipRu:
+          'Ускоренное охлаждение усиливает лазерные стратагемы (+1.6) и экипировку (+1.5).',
+        tooltipEnRu:
+          'Extreme Cold: ускоренное охлаждение усиливает лазеры (+1.6 стратагемы / +1.5 оружие).',
+      },
+      {
+        id: 'acid_storms',
+        labelEn: 'Acid Storms',
+        labelRu: 'Кислотные бури',
+        tooltipEn:
+          'Lowers armor class: boosts high-ROF/med-pen weapons, sentries, drones, and survivability; −0.5 single-target AT overkill.',
+        tooltipRu:
+          'Снижают броню: бонус скорострельному/среднему оружию, турелям, дронам и выживаемости · −0.5 Spear/Рельса.',
+        tooltipEnRu:
+          'Acid Storms: снижают броню — бонус скорострельному/среднему оружию, турелям, дронам и выживаемости · −0.5 Spear/Railcannon.',
+      },
+    ],
   },
   {
-    id: 'cold',
-    labelRu: 'Холодная',
-    hintRu: 'Ускоренное охлаждение усиливает лазерное и тепловое оружие',
+    id: 'operation',
+    labelEn: 'Operation',
+    labelRu: 'Усложнения',
+    items: [
+      {
+        id: 'complex_plotting',
+        labelEn: '+50% Call-in',
+        labelRu: '+50% вызов',
+        tooltipEn:
+          'Complex Stratagem Plotting: penalizes delayed strikes; boosts Railcannon, Laser, Strafing Run, support gear, backpacks, and sentries.',
+        tooltipRu:
+          '+50% время вызова: штраф ударам с задержкой · бонус Рельсе, Лазеру, Бреющему, поддержке, рюкзакам и турелям.',
+        tooltipEnRu:
+          'Complex Plotting (+50% call-in): штраф ударам с задержкой · бонус Railcannon, Laser, Strafing, поддержке, рюкзакам и турелям.',
+      },
+      {
+        id: 'orbital_fluctuations',
+        labelEn: '+25% CD',
+        labelRu: '+25% КД',
+        tooltipEn:
+          'Orbital Fluctuations: penalizes long-CD orbitals (≥180s); boosts short-CD stratagems and multi-charge Eagles.',
+        tooltipRu:
+          '+25% КД стратагем: штраф долгим орбиталкам (≥180с) · бонус коротким КД и многозарядным Орлам.',
+        tooltipEnRu:
+          'Orbital Fluctuations (+25% CD): штраф долгим орбиталкам (≥180с) · бонус коротким КД и многозарядным Орлам.',
+      },
+      {
+        id: 'poor_intel',
+        labelEn: 'Poor Intel',
+        labelRu: 'Скрытые цели',
+        tooltipEn:
+          'Hidden objectives: boosts Scout armor (+2.0), UAV Recon (+2.2), Stamina (+1.0), mobility packs, and FRV.',
+        tooltipRu:
+          'Скрытые цели: бонус броне Разведчик (+2.0), БПЛА-разведке (+2.2), Выносливости (+1.0), ранцам и FRV.',
+        tooltipEnRu:
+          'Poor Intel: бонус броне Scout (+2.0), UAV Recon (+2.2), Stamina (+1.0), мобильным ранцам и FRV.',
+      },
+    ],
   },
   {
-    id: 'hot',
-    labelRu: 'Жаркая',
-    hintRu: 'Перегрев штрафует лазеры · бонус баллистике и Stamina Enhancement',
+    id: 'dss',
+    labelEn: 'DSS / Bonus',
+    labelRu: 'DSS / Бонус',
+    items: [
+      {
+        id: 'dss_exosuit_reserves',
+        labelEn: 'DSS: Mechs −35%',
+        labelRu: 'DSS: Мехи −35%',
+        tooltipEn:
+          'DSS Exosuit Reserves (−35% CD): strong +3.2 boost to all Exosuits and seeds them into solver candidates.',
+        tooltipRu:
+          'DSS: Мехи −35% КД — сильный бонус +3.2 всем экзокостюмам для попадания в топ-4.',
+        tooltipEnRu:
+          'DSS Exosuit Reserves (−35% CD): сильный бонус +3.2 всем экзокостюмам для попадания в топ-4.',
+      },
+      {
+        id: 'free_offensive_stratagem',
+        labelEn: 'Free Strike',
+        labelRu: 'Беспл. ударка',
+        tooltipEn:
+          'Weapons Experimentation (free red strike): −0.8 to offensive stratagems, +0.7 to support, backpacks, sentries, and vehicles.',
+        tooltipRu:
+          'Бесплатная ударная стратагема: −0.8 красным стратагемам, +0.7 поддержке, рюкзакам, турелям и технике.',
+        tooltipEnRu:
+          'Weapons Experimentation: −0.8 красным стратагемам, +0.7 поддержке, рюкзакам, турелям и технике.',
+      },
+    ],
   },
 ];
 
@@ -430,7 +542,7 @@ export function LoadoutShell() {
   const isRu = languageMode === 'ru';
   const { faction, missionType } = loadoutSelection;
   const [difficulty, setDifficulty] = useState<DifficultyTier>('d8_d10');
-  const [biome, setBiome] = useState<BiomeId>('standard');
+  const [modifiers, setModifiers] = useState<MissionModifier[]>([]);
   const [playstyle, setPlaystyle] = useState<PlaystyleId>('solo_carry');
   const [partyGap, setPartyGap] = useState<PartyGapModifier>('balanced');
   const [takenBoosters, setTakenBoosters] = useState<string[]>([]);
@@ -526,7 +638,7 @@ export function LoadoutShell() {
           faction,
           missionType,
           difficulty,
-          biome,
+          modifiers,
           playstyle,
           partyGap,
           takenBoosters,
@@ -544,7 +656,7 @@ export function LoadoutShell() {
       faction,
       missionType,
       difficulty,
-      biome,
+      modifiers,
       playstyle,
       partyGap,
       takenBoosters,
@@ -589,7 +701,7 @@ export function LoadoutShell() {
         faction,
         missionType,
         difficulty,
-        biome,
+        modifiers,
         playstyle,
         partyGap,
         takenBoosters,
@@ -645,6 +757,12 @@ export function LoadoutShell() {
 
   const setMissionType = (nextMissionType: MissionTypeId) =>
     setLoadoutSelection({ ...loadoutSelection, missionType: nextMissionType });
+
+  const toggleModifier = (mod: MissionModifier) => {
+    setModifiers((prev) =>
+      prev.includes(mod) ? prev.filter((id) => id !== mod) : [...prev, mod]
+    );
+  };
 
   const toggleTakenBooster = (boosterId: string) => {
     setTakenBoosters((prev) =>
@@ -801,33 +919,67 @@ export function LoadoutShell() {
             </p>
           </div>
 
-          {/* Planet Biome */}
-          <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#CBD5E1]">Биом планеты</div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {BIOME_OPTIONS.map((b) => {
-                const active = biome === b.id;
-                return (
+          {/* Conditions & Modifiers (multi-select) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-[#CBD5E1]">
+              <span>
+                {languageMode === 'en'
+                  ? 'Conditions & Modifiers'
+                  : 'Условия и модификаторы'}
+              </span>
+              {modifiers.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  <span className="px-1.5 py-0.5 bg-[#FFE800]/15 border border-[#FFE800]/60 text-[#FFE800] font-mono text-[10px] font-bold leading-none tabular-nums">
+                    {modifiers.length}
+                  </span>
                   <button
-                    key={b.id}
                     type="button"
-                    onClick={() => setBiome(b.id)}
-                    className={`px-2 py-1.5 text-[11px] font-medium border hd2-transition ${
-                      active
-                        ? 'bg-[#FFE800] text-[#0B0E11] border-[#FFE800] font-bold'
-                        : 'bg-[#0B0E11] border-[#263140] text-[#CBD5E1] hover:border-[#475569]'
-                    }`}
+                    onClick={() => setModifiers([])}
+                    className="text-[11px] font-mono text-[#94A3B8] hover:text-[#FFE800] hd2-transition"
                   >
-                    {b.labelRu}
+                    {languageMode === 'en' ? 'Reset' : 'Сбросить'}
                   </button>
-                );
-              })}
+                </span>
+              )}
             </div>
-            {biome !== 'standard' && (
-              <p className="text-[10px] text-[#94A3B8] leading-snug">
-                {BIOME_OPTIONS.find((b) => b.id === biome)?.hintRu}
-              </p>
-            )}
+            <div className="space-y-1.5">
+              {MODIFIER_GROUPS.map((group) => (
+                <div key={group.id} className="space-y-1">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
+                    {languageMode === 'en' ? group.labelEn : group.labelRu}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {group.items.map((item) => {
+                      const active = modifiers.includes(item.id);
+                      const label =
+                        languageMode === 'en' ? item.labelEn : item.labelRu;
+                      const tooltip =
+                        languageMode === 'en'
+                          ? item.tooltipEn
+                          : languageMode === 'ru'
+                            ? item.tooltipRu
+                            : item.tooltipEnRu;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleModifier(item.id)}
+                          title={tooltip}
+                          className={`px-2 py-1 text-[11px] leading-tight border hd2-transition ${
+                            active
+                              ? 'bg-[#FFE800] text-[#0B0E11] border-[#FFE800] font-bold'
+                              : 'bg-[#0B0E11] border-[#263140] text-[#CBD5E1] hover:border-[#475569]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Playstyle */}

@@ -19,6 +19,7 @@ import type {
   LoadoutSlotItem,
   LoadoutSlotKey,
   LoadoutUpgradeHint,
+  MissionModifier,
   MissionTypeId,
   PartyGapModifier,
   PlaystyleId,
@@ -716,6 +717,143 @@ const HOT_KINETIC_SENTRIES_AND_DRONES = new Set([
   'a-mls-4x-rocket-sentry',
 ]);
 
+const MISSION_MODIFIER_ORDER: MissionModifier[] = [
+  'urban_jungle',
+  'extreme_heat',
+  'extreme_cold',
+  'acid_storms',
+  'complex_plotting',
+  'orbital_fluctuations',
+  'poor_intel',
+  'dss_exosuit_reserves',
+  'free_offensive_stratagem',
+];
+
+const VALID_MISSION_MODIFIERS = new Set<string>(MISSION_MODIFIER_ORDER);
+
+const ACID_VOLUME_STRATS_HIGH = new Set([
+  'mg-43-machine-gun',
+  'm-105-stalwart',
+  'ac-8-autocannon',
+  'las-98-laser-cannon',
+  'a-g-16-gatling-sentry',
+  'a-mg-43-machine-gun-sentry',
+]);
+
+const ACID_VOLUME_STRATS_MED = new Set([
+  'ax-ar-23-guard-dog',
+  'ax-las-5-guard-dog-rover',
+  'mg-206-heavy-machine-gun',
+  'm-1000-maxigun',
+  'mgx-42-bullet-storm',
+  'a-ac-8-autocannon-sentry',
+  'a-las-98-laser-sentry',
+]);
+
+const ACID_SURVIVAL_BACKPACKS = new Set([
+  'sh-32-shield-generator-pack',
+  'lift-850-jump-pack',
+  'lift-182-warp-pack',
+]);
+
+const ACID_AT_OVERKILL_STRATS = new Set([
+  'faf-14-spear',
+  'orbital-railcannon-strike',
+]);
+
+const ACID_HIGH_ROF_PRIMARIES = new Set([
+  'ar-23-liberator',
+  'ar-23a-liberator-carbine',
+  'ar-23p-liberator-penetrator',
+  'ar-61-tenderizer',
+  'br-14-adjudicator',
+  'ar-2-coyote',
+  'ar-32-pacifier',
+  'ar-59-suppressor',
+  'ar-11-arbitrator',
+  'ma5c-assault-rifle',
+  'sta-52-assault-rifle',
+  'smg-37-defender',
+  'smg-72-pummeler',
+  'smg-32-reprimand',
+  'smg-203-gallant',
+  'm7s-smg',
+  'sta-11-smg',
+  'las-16-sickle',
+  'las-17-double-edge-sickle',
+  'las-5-scythe',
+  'las-16-trident',
+  'sg-225-breaker',
+  'sg-225ie-breaker-incendiary',
+  'sg-225sp-breaker-spray-pray',
+]);
+
+const COMPLEX_PLOTTING_PENALTY_MAP: Record<string, number> = {
+  'orbital-precision-strike': -2.0,
+  'eagle-500kg-bomb': -1.6,
+  'eagle-airstrike': -1.2,
+  'eagle-cluster-bomb': -1.2,
+  'eagle-napalm-airstrike': -1.2,
+  'eagle-gas-airstrike': -1.2,
+  'orbital-120mm-he-barrage': -1.4,
+  'orbital-380mm-he-barrage': -1.4,
+  'orbital-walking-barrage': -1.4,
+  'orbital-airburst-strike': -1.4,
+  'orbital-napalm-barrage': -1.4,
+};
+
+const ORBITAL_FLUCTUATIONS_LONG_CD = new Set([
+  'orbital-380mm-he-barrage',
+  'orbital-napalm-barrage',
+  'orbital-laser',
+  'orbital-railcannon-strike',
+  'orbital-walking-barrage',
+  'orbital-120mm-he-barrage',
+  'bom-30-stone-burner',
+]);
+
+const ORBITAL_FLUCTUATIONS_SHORT_CD_BONUS: Record<string, number> = {
+  'eat-17-expendable-anti-tank': 1.2,
+  'las-99-quasar-cannon': 1.1,
+  'orbital-gas-strike': 1.1,
+  'orbital-gatling-barrage': 1.1,
+  'a-mg-43-machine-gun-sentry': 1.1,
+  'eagle-strafing-run': 1.1,
+  'eagle-airstrike': 1.0,
+};
+
+const POOR_INTEL_MOBILITY_STRATS = new Set([
+  'lift-850-jump-pack',
+  'lift-182-warp-pack',
+  'm-102-fast-recon-vehicle',
+  'm-103-supply-frv',
+]);
+
+function normalizeModifiers(
+  request: Pick<LoadoutRequest, 'modifiers' | 'biome'>
+): MissionModifier[] {
+  if (request.modifiers !== undefined) {
+    const present = new Set<MissionModifier>();
+    for (const m of request.modifiers) {
+      if (VALID_MISSION_MODIFIERS.has(m)) {
+        present.add(m);
+      }
+    }
+    return MISSION_MODIFIER_ORDER.filter((m) => present.has(m));
+  }
+  const legacyBiome: BiomeId = request.biome ?? 'standard';
+  if (legacyBiome === 'urban_jungle') return ['urban_jungle'];
+  if (legacyBiome === 'hot') return ['extreme_heat'];
+  if (legacyBiome === 'cold') return ['extreme_cold'];
+  return [];
+}
+
+function getModifierSet(
+  request: Pick<LoadoutRequest, 'modifiers' | 'biome'>
+): Set<MissionModifier> {
+  return new Set(normalizeModifiers(request));
+}
+
 const FRESH_UNSUITABLE_ILLUMINATE = new Set([
   'flam-40-flamethrower',
   'b-flam-80-cremator',
@@ -741,18 +879,28 @@ const FRESH_HEAVY_OR_FRV_VEHICLES = new Set([
   'm-103-supply-frv',
 ]);
 
-const BIOME_LABEL_RU: Record<BiomeId, string> = {
-  standard: 'Обычная',
+const MODIFIER_LABEL_RU: Record<MissionModifier, string> = {
   urban_jungle: 'Город / Джунгли',
-  cold: 'Холодная',
-  hot: 'Жаркая',
+  extreme_heat: 'Жара',
+  extreme_cold: 'Холод',
+  acid_storms: 'Кислотные бури',
+  complex_plotting: '+50% вызов',
+  orbital_fluctuations: '+25% КД',
+  poor_intel: 'Скрытые цели',
+  dss_exosuit_reserves: 'DSS: Мехи −35%',
+  free_offensive_stratagem: 'Беспл. ударка',
 };
 
-const BIOME_LABEL_EN: Record<BiomeId, string> = {
-  standard: 'Standard',
+const MODIFIER_LABEL_EN: Record<MissionModifier, string> = {
   urban_jungle: 'Urban / Jungle',
-  cold: 'Cold',
-  hot: 'Hot',
+  extreme_heat: 'Extreme Heat',
+  extreme_cold: 'Extreme Cold',
+  acid_storms: 'Acid Storms',
+  complex_plotting: 'Complex Plotting (+50% call-in)',
+  orbital_fluctuations: 'Orbital Fluctuations (+25% CD)',
+  poor_intel: 'Poor Intel',
+  dss_exosuit_reserves: 'DSS: Exosuit Reserves (−35% CD)',
+  free_offensive_stratagem: 'Free Offensive Stratagem',
 };
 
 const DIFFICULTY_LABEL_RU: Record<DifficultyTier, string> = {
@@ -963,19 +1111,21 @@ function scoreItemBase(
     hasGasArmor?: boolean;
     activeAnchorId?: string | null;
     oneHandedPrimary?: boolean;
+    isHeavyArmor?: boolean;
   }
 ): number {
   const base = item.factionRatings?.[request.faction] ?? 5;
   const missionMod = item.missionModifiers?.[request.missionType] ?? 0;
   let score = base + missionMod + scoreTagsForContext(item.tags, request);
   const difficulty = request.difficulty ?? 'd8_d10';
-  const biome = request.biome ?? 'standard';
+  const mods = getModifierSet(request);
   const anchorId = extra?.activeAnchorId ?? null;
 
-  // Biome modifiers for equipment
-  if (biome === 'cold') {
-    if (HEAT_LASER_EQUIPMENT.has(item.id)) score += 1.5;
-  } else if (biome === 'hot') {
+  // Mission modifiers for equipment (stack independently)
+  if (mods.has('urban_jungle')) {
+    if (item.id === 'g-4-gas') score += 1.0;
+  }
+  if (mods.has('extreme_heat')) {
     if (HEAT_LASER_EQUIPMENT.has(item.id)) {
       score -= 1.5;
     } else if (item.type === 'primary' || item.type === 'secondary') {
@@ -985,8 +1135,29 @@ function scoreItemBase(
     if (item.type === 'armor' && item.armorPassive?.id === 'oxygenator') {
       score += 0.6;
     }
-  } else if (biome === 'urban_jungle') {
-    if (item.id === 'g-4-gas') score += 1.0;
+  }
+  if (mods.has('extreme_cold')) {
+    if (HEAT_LASER_EQUIPMENT.has(item.id)) score += 1.5;
+  }
+  if (mods.has('acid_storms')) {
+    if (item.type === 'primary' && ACID_HIGH_ROF_PRIMARIES.has(item.id)) {
+      score += 1.3;
+    }
+    if (
+      item.type === 'armor' &&
+      (item.armorPassive?.id === 'med_kit' ||
+        item.armorPassive?.id === 'extra_padding')
+    ) {
+      score += 1.2;
+    }
+    if (item.id === 'booster-vitality-enhancement') score += 1.4;
+  }
+  if (mods.has('poor_intel')) {
+    if (item.type === 'armor' && item.armorPassive?.id === 'scout') {
+      score += 2.0;
+    }
+    if (item.id === 'booster-uav-recon') score += 2.2;
+    if (item.id === 'booster-stamina-enhancement') score += 1.0;
   }
 
   // Anchor adaptations for equipment
@@ -1256,6 +1427,13 @@ function scoreItemBase(
     if (extra?.hasGasArmor && item.id === 'booster-vitality-enhancement') {
       score += 1.8;
     }
+    if (
+      request.missionType === 'standard' &&
+      extra?.isHeavyArmor &&
+      item.id === 'booster-stamina-enhancement'
+    ) {
+      score += 0.6;
+    }
   }
 
   return score;
@@ -1272,7 +1450,7 @@ function scoreStratagem(
   const missionMod = strat.missionModifiers?.[request.missionType] ?? 0;
   const effectiveTags = getEffectiveStratagemTags(strat, request.faction);
   let score = base + missionMod + scoreTagsForContext(effectiveTags, request);
-  const biome = request.biome ?? 'standard';
+  const mods = getModifierSet(request);
 
   const hangarTier = getShipTier(profile, 'hangar');
   const roboticsTier = getShipTier(profile, 'robotics');
@@ -1494,11 +1672,19 @@ function scoreStratagem(
 
   // 2026 Meta calibrations
   if (strat.id === 'mls-4x-commando') {
-    if (difficulty === 'd5_d7') score += 0.8;
-    else if (difficulty === 'd8_d10') score += 0.9;
+    if (request.missionType === 'standard') {
+      if (difficulty === 'd5_d7') score += 0.4;
+      else if (difficulty === 'd8_d10') score += 0.3;
+    } else {
+      if (difficulty === 'd5_d7') score += 0.8;
+      else if (difficulty === 'd8_d10') score += 0.9;
+    }
     if (request.missionType === 'blitz') {
       score += 0.6;
       if (request.faction === 'terminids') score += 0.5;
+    }
+    if (request.playstyle === 'speedrun_stealth') {
+      score += 0.6;
     }
   }
   if (
@@ -1902,8 +2088,8 @@ function scoreStratagem(
     }
   }
 
-  // Biome modifiers for stratagems
-  if (biome === 'urban_jungle') {
+  // Mission modifiers for stratagems (stack independently)
+  if (mods.has('urban_jungle')) {
     const heavyPenalty = URBAN_HEAVY_PENALTY_MAP[strat.id];
     if (heavyPenalty !== undefined) {
       score += heavyPenalty;
@@ -1930,11 +2116,8 @@ function scoreStratagem(
     ) {
       score += 1.0;
     }
-  } else if (biome === 'cold') {
-    if (HEAT_LASER_STRATS.has(strat.id)) {
-      score += 1.6;
-    }
-  } else if (biome === 'hot') {
+  }
+  if (mods.has('extreme_heat')) {
     if (HEAT_LASER_STRATS.has(strat.id)) {
       score -= 1.8;
     } else if (
@@ -1942,6 +2125,73 @@ function scoreStratagem(
       HOT_KINETIC_SENTRIES_AND_DRONES.has(strat.id)
     ) {
       score += 0.6;
+    }
+  }
+  if (mods.has('extreme_cold')) {
+    if (HEAT_LASER_STRATS.has(strat.id)) {
+      score += 1.6;
+    }
+  }
+  if (mods.has('acid_storms')) {
+    if (ACID_VOLUME_STRATS_HIGH.has(strat.id)) {
+      score += 1.5;
+    } else if (ACID_VOLUME_STRATS_MED.has(strat.id)) {
+      score += 1.3;
+    }
+    if (ACID_SURVIVAL_BACKPACKS.has(strat.id)) {
+      score += 1.0;
+    }
+    if (ACID_AT_OVERKILL_STRATS.has(strat.id)) {
+      score -= 0.5;
+    }
+  }
+  if (mods.has('complex_plotting')) {
+    const cpPenalty = COMPLEX_PLOTTING_PENALTY_MAP[strat.id];
+    if (cpPenalty !== undefined) {
+      score += cpPenalty;
+    } else if (strat.id === 'orbital-railcannon-strike') {
+      score += 1.3;
+    } else if (strat.id === 'orbital-laser') {
+      score += 1.1;
+    } else if (strat.id === 'eagle-strafing-run') {
+      score += 1.0;
+    } else if (
+      isSupportWeaponStratagem(strat) ||
+      isPureBackpack ||
+      hasTag(effectiveTags, 'sentry')
+    ) {
+      score += 0.8;
+    }
+  }
+  if (mods.has('orbital_fluctuations')) {
+    if (ORBITAL_FLUCTUATIONS_LONG_CD.has(strat.id)) {
+      score -= 1.5;
+    } else if (ORBITAL_FLUCTUATIONS_SHORT_CD_BONUS[strat.id] !== undefined) {
+      score += ORBITAL_FLUCTUATIONS_SHORT_CD_BONUS[strat.id];
+    } else if (strat.id === 'eagle-500kg-bomb' && hangarTier >= 3) {
+      score += 0.9;
+    }
+  }
+  if (mods.has('poor_intel')) {
+    if (POOR_INTEL_MOBILITY_STRATS.has(strat.id)) {
+      score += 1.0;
+    }
+  }
+  if (mods.has('dss_exosuit_reserves')) {
+    if (ANCHOR_EXOSUIT_STRATS.has(strat.id)) {
+      score += 3.2;
+    }
+  }
+  if (mods.has('free_offensive_stratagem')) {
+    if (strat.category === 'offensive') {
+      score -= 0.8;
+    } else if (
+      isSupportWeaponStratagem(strat) ||
+      isPureBackpack ||
+      hasTag(effectiveTags, 'sentry') ||
+      hasTag(effectiveTags, 'exosuit')
+    ) {
+      score += 0.7;
     }
   }
 
@@ -2222,6 +2472,21 @@ function computeComboPenalties(
     penalty += 2.0;
   }
 
+  // Soft anti-duplicate for double sentries in Solo Carry on Standard 40m (outside urban_jungle)
+  const mods = getModifierSet(request);
+  const sentriesCount = combo.filter((s) => hasTag(s.tags, 'sentry')).length;
+  const hasBackpack = combo.some((s) => hasTag(s.tags, 'backpack'));
+  const offensiveCount = combo.filter((s) => s.category === 'offensive').length;
+  if (
+    request.missionType === 'standard' &&
+    request.playstyle === 'solo_carry' &&
+    !mods.has('urban_jungle') &&
+    sentriesCount >= 2 &&
+    (!hasBackpack || offensiveCount <= 1)
+  ) {
+    penalty += 1.5 * (sentriesCount - 1);
+  }
+
   return penalty;
 }
 
@@ -2470,6 +2735,13 @@ function pickOptimalStratagemCombo(
   ) {
     for (const s of sortedPool
       .filter((x) => MOBILITY_BACKPACKS.has(x.id))
+      .slice(0, 3)) {
+      candidateMap.set(s.id, s);
+    }
+  }
+  if (getModifierSet(request).has('dss_exosuit_reserves')) {
+    for (const s of sortedPool
+      .filter((x) => ANCHOR_EXOSUIT_STRATS.has(x.id))
       .slice(0, 3)) {
       candidateMap.set(s.id, s);
     }
@@ -2893,16 +3165,187 @@ function makeEquipmentSlot(
   };
 }
 
+function buildModifierNotes(
+  modifiers: MissionModifier[],
+  languageMode: LanguageMode
+): string[] {
+  if (modifiers.length === 0) return [];
+  const mods = new Set(modifiers);
+  const isRuOnly = languageMode === 'ru';
+  const isEnOnly = languageMode === 'en';
+  const hasTempSwing = mods.has('extreme_heat') && mods.has('extreme_cold');
+
+  if (modifiers.length === 1) {
+    const mod = modifiers[0];
+    switch (mod) {
+      case 'urban_jungle':
+        return [
+          isEnOnly
+            ? 'Urban / Jungle: obstacles penalize barrages and Eagle bombs while boosting sentries, exosuits, gas, and drones.'
+            : 'Город / Джунгли: преграды штрафуют залпы и бомбы Орла, усиливая турели, экзокостюмы, газ и дронов.',
+        ];
+      case 'extreme_cold':
+        return [
+          isEnOnly
+            ? 'Cold planet: faster cooling boosts laser/heat weapons and Quasar.'
+            : isRuOnly
+              ? 'Холодная планета: ускоренное охлаждение усиливает лазерное оружие и Квазар.'
+              : 'Холодная планета: ускоренное охлаждение усиливает лазерное оружие и Quasar.',
+        ];
+      case 'extreme_heat':
+        return [
+          isEnOnly
+            ? 'Hot planet: faster overheat penalizes laser weapons, favoring ballistic options and Stamina Enhancement.'
+            : isRuOnly
+              ? 'Жаркая планета: перегрев штрафует лазерное оружие, усиливая баллистику и Выносливость.'
+              : 'Жаркая планета: перегрев штрафует лазерное оружие, усиливая баллистику и Stamina Enhancement.',
+        ];
+      case 'acid_storms':
+        return [
+          isEnOnly
+            ? 'Acid Storms: lower armor class boosts high-ROF/med-pen weapons, sentries, and survivability (Med-Kit / Extra Padding / Vitality).'
+            : isRuOnly
+              ? 'Кислотные бури: снижена броня — усилены скорострельное/среднее оружие, турели и выживаемость (Медкомплект / Доп. броня / Живучесть).'
+              : 'Кислотные бури: снижена броня — усилены скорострельное/среднее оружие, турели и выживаемость (Med-Kit / Extra Padding / Vitality).',
+        ];
+      case 'complex_plotting':
+        return [
+          isEnOnly
+            ? 'Complex Plotting (+50% call-in): delayed strikes penalized; instant hits (Railcannon, Laser, Strafing), support gear, and sentries boosted.'
+            : isRuOnly
+              ? '+50% время вызова: штраф ударам с задержкой; усилены мгновенные удары (Рельса, Лазер, Бреющий), поддержка, рюкзаки и турели.'
+              : '+50% время вызова: штраф ударам с задержкой; усилены мгновенные удары (Railcannon, Laser, Strafing), поддержка, рюкзаки и турели.',
+        ];
+      case 'orbital_fluctuations':
+        return [
+          isEnOnly
+            ? 'Orbital Fluctuations (+25% CD): long-CD orbitals penalized; short-CD stratagems and multi-charge Eagles boosted.'
+            : isRuOnly
+              ? '+25% КД стратагем: штраф долгим орбиталкам (≥180с); усилены короткие КД и многозарядные Орлы.'
+              : '+25% КД стратагем: штраф долгим орбиталкам (≥180с); усилены короткие КД и многозарядные Орлы.',
+        ];
+      case 'poor_intel':
+        return [
+          isEnOnly
+            ? 'Poor Intel: favors Scout armor, UAV Recon Booster, Stamina Enhancement, and mobility packs/FRV.'
+            : isRuOnly
+              ? 'Скрытые цели: усилены броня Разведчик, БПЛА-разведка, Выносливость, мобильные ранцы и FRV.'
+              : 'Скрытые цели: усилены броня Scout, UAV Recon Booster, Stamina Enhancement, мобильные ранцы и FRV.',
+        ];
+      case 'dss_exosuit_reserves':
+        return [
+          isEnOnly
+            ? 'DSS Exosuit Reserves (−35% CD): strong boost to all Exosuits for top-4 placement.'
+            : isRuOnly
+              ? 'DSS: Резервы экзокостюмов (−35% КД): сильный буст всем мехам для попадания в билд.'
+              : 'DSS: Мехи −35% КД (Exosuit Reserves): сильный буст всем экзокостюмам для попадания в билд.',
+        ];
+      case 'free_offensive_stratagem':
+        return [
+          isEnOnly
+            ? 'Free Offensive Stratagem: slight penalty to red strikes, boosting support weapons, backpacks, sentries, and vehicles.'
+            : isRuOnly
+              ? 'Бесплатная ударка: лёгкий штраф красным стратагемам, усилены оружие поддержки, рюкзаки, турели и техника.'
+              : 'Бесплатная ударка: лёгкий штраф красным стратагемам, усилены оружие поддержки, рюкзаки, турели и техника.',
+        ];
+    }
+  }
+
+  if (modifiers.length === 2 && hasTempSwing) {
+    return [
+      isEnOnly
+        ? 'Temperature swings (Heat + Cold): laser cooling/overheat effects mostly cancel; Stamina Enhancement bonus stays active.'
+        : isRuOnly
+          ? 'Перепады температур (Жара + Холод): эффекты на лазеры почти гасятся, бонус Выносливости сохраняется.'
+          : 'Перепады температур (Жара + Холод): эффекты на лазеры почти гасятся, бонус Stamina Enhancement сохраняется.',
+    ];
+  }
+
+  const parts: string[] = [];
+  if (mods.has('urban_jungle')) {
+    parts.push(
+      isEnOnly
+        ? 'Urban/Jungle (−barrages/bombs, +sentries/mechs/gas/drones)'
+        : 'Город/Джунгли (−залпы/бомбы, +турели/мехи/газ/дроны)'
+    );
+  }
+  if (hasTempSwing) {
+    parts.push(
+      isEnOnly
+        ? 'Temp swings (Heat+Cold cancel on lasers, +Stamina)'
+        : isRuOnly
+          ? 'Перепады температур (лазеры гасятся, +Выносливость)'
+          : 'Перепады температур (лазеры гасятся, +Stamina)'
+    );
+  } else if (mods.has('extreme_heat')) {
+    parts.push(
+      isEnOnly
+        ? 'Heat (−lasers, +ballistics/Stamina)'
+        : isRuOnly
+          ? 'Жара (−лазеры, +баллистика/Выносливость)'
+          : 'Жара (−лазеры, +баллистика/Stamina)'
+    );
+  } else if (mods.has('extreme_cold')) {
+    parts.push(isEnOnly ? 'Cold (+lasers)' : 'Холод (+лазеры)');
+  }
+  if (mods.has('acid_storms')) {
+    parts.push(
+      isEnOnly
+        ? 'Acid (−armor, +high-ROF/sentries/survival)'
+        : 'Кислота (−броня, +темп/турели/выживаемость)'
+    );
+  }
+  if (mods.has('complex_plotting')) {
+    parts.push(
+      isEnOnly
+        ? '+50% call-in (−delayed, +instant/support/sentries)'
+        : '+50% вызов (−задержка, +мгновенные/поддержка/турели)'
+    );
+  }
+  if (mods.has('orbital_fluctuations')) {
+    parts.push(
+      isEnOnly
+        ? '+25% CD (−long orbitals, +short CD/Eagles)'
+        : '+25% КД (−долгие орбиталки, +короткие КД/Орлы)'
+    );
+  }
+  if (mods.has('poor_intel')) {
+    parts.push(
+      isEnOnly
+        ? 'Poor Intel (+Scout/UAV/Stamina/mobility)'
+        : isRuOnly
+          ? 'Скрытые цели (+Разведчик/БПЛА/Выносливость/мобильность)'
+          : 'Скрытые цели (+Scout/UAV/Stamina/мобильность)'
+    );
+  }
+  if (mods.has('dss_exosuit_reserves')) {
+    parts.push(isEnOnly ? 'DSS Mechs −35% CD' : 'DSS: Мехи −35% КД');
+  }
+  if (mods.has('free_offensive_stratagem')) {
+    parts.push(
+      isEnOnly
+        ? 'Free strike (−red, +support/utility)'
+        : 'Беспл. ударка (−красные, +поддержка/техника)'
+    );
+  }
+
+  return [
+    isEnOnly
+      ? `Modifiers (${modifiers.length}): ${parts.join(' · ')}.`
+      : `Условия (${modifiers.length}): ${parts.join(' · ')}.`,
+  ];
+}
+
 export function solveLoadout(
   request: LoadoutRequest,
   profile: UserProfile,
   languageMode: LanguageMode = 'en-ru'
 ): LoadoutResult {
-  const effectiveBiome: BiomeId = request.biome ?? 'standard';
+  const effectiveModifiers = normalizeModifiers(request);
   const effectiveRequest: LoadoutRequest = {
     ...request,
     difficulty: request.difficulty ?? 'd8_d10',
-    biome: effectiveBiome,
+    modifiers: effectiveModifiers,
   };
   const unlockedItems = getUnlockedItemSet(profile);
   const unlockedStrats = getUnlockedStratagemSet(profile);
@@ -2986,12 +3429,14 @@ export function solveLoadout(
     });
   const armor = pickItem(armors, overrides.armor, armorScoreFn);
 
-  // Step 5: Booster (excluding takenBoosters; Vitality boosts Double-Edge Sickle & gas armor)
+  // Step 5: Booster (excluding takenBoosters; Vitality boosts Double-Edge Sickle & gas armor; Stamina synergy for heavy armor on 40m)
   const hasGasArmor = armor?.armorPassive?.id === 'advanced_filtration';
+  const isHeavyArmor = armor?.armorClass === 'heavy';
   const boosterScoreFn = (item: WarbondItem) =>
     scoreItemBase(item, effectiveRequest, {
       isDoubleEdgeSickle,
       hasGasArmor,
+      isHeavyArmor,
       activeAnchorId,
     });
   const booster = pickItem(availableBoosters, overrides.booster, boosterScoreFn);
@@ -3256,28 +3701,8 @@ export function solveLoadout(
     );
   }
 
-  if (effectiveBiome === 'urban_jungle') {
-    synergyNotesRu.push(
-      isEnOnly
-        ? 'Urban / Jungle: obstacles penalize barrages and Eagle bombs while boosting sentries, exosuits, gas, and drones.'
-        : 'Город / Джунгли: преграды штрафуют залпы и бомбы Орла, усиливая турели, экзокостюмы, газ и дронов.'
-    );
-  } else if (effectiveBiome === 'cold') {
-    synergyNotesRu.push(
-      isEnOnly
-        ? 'Cold planet: faster cooling boosts laser/heat weapons and Quasar.'
-        : isRuOnly
-          ? 'Холодная планета: ускоренное охлаждение усиливает лазерное оружие и Квазар.'
-          : 'Холодная планета: ускоренное охлаждение усиливает лазерное оружие и Quasar.'
-    );
-  } else if (effectiveBiome === 'hot') {
-    synergyNotesRu.push(
-      isEnOnly
-        ? 'Hot planet: faster overheat penalizes laser weapons, favoring ballistic options and Stamina Enhancement.'
-        : isRuOnly
-          ? 'Жаркая планета: перегрев штрафует лазерное оружие, усиливая баллистику и Выносливость.'
-          : 'Жаркая планета: перегрев штрафует лазерное оружие, усиливая баллистику и Stamina Enhancement.'
-    );
+  for (const note of buildModifierNotes(effectiveModifiers, languageMode)) {
+    synergyNotesRu.push(note);
   }
 
   const shipNotes: Array<{ priority: number; text: string }> = [];
@@ -3965,7 +4390,7 @@ export function formatLoadoutForClipboard(
   const difficultyRu = DIFFICULTY_LABEL_RU[result.request.difficulty ?? 'd8_d10'];
   const styleRu = PLAYSTYLE_LABEL_RU[result.request.playstyle];
   const gapRu = PARTY_GAP_LABEL_RU[result.request.partyGap];
-  const biome = result.request.biome ?? 'standard';
+  const mods = normalizeModifiers(result.request);
 
   const slotLabel = (slot: LoadoutSlotItem | null): string => {
     if (!slot) return '—';
@@ -3980,9 +4405,13 @@ export function formatLoadoutForClipboard(
   });
 
   const metaParts = [styleRu, `Фокус пати: ${gapRu}`];
-  if (biome !== 'standard') {
+  if (mods.length > 0) {
     metaParts.push(
-      `Биом: ${languageMode === 'en' ? BIOME_LABEL_EN[biome] : BIOME_LABEL_RU[biome]}`
+      `${languageMode === 'en' ? 'Modifiers' : 'Условия'}: ${mods
+        .map((m) =>
+          languageMode === 'en' ? MODIFIER_LABEL_EN[m] : MODIFIER_LABEL_RU[m]
+        )
+        .join(', ')}`
     );
   }
   if (result.activeAnchorId) {
